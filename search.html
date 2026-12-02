@@ -1022,10 +1022,11 @@
 
         const wasOnWishlist = existing.onWishlist || false;
         const flags = { inLibrary: true, onReadList: false, onTBR: false, onWishlist: false };
-        const success = await WR.addBookToUserCollection(book, flags);
+        const success = await WR.addBookToUserCollection(book, flags, { skipDupeCheck: true });
 
         if (success) {
           userBooks[bookId] = { ...existing, ...flags };
+          scanSessionIds.add(bookId);
           scanCount++;
           const countEl = document.getElementById("scanCount");
           if (countEl) {
@@ -1049,6 +1050,7 @@
 
     let scanMode  = false;
     let scanCount = 0;
+    let scanSessionIds = new Set();   // books added during the current scan session
 
     function toggleScanMode() {
       scanMode = !scanMode;
@@ -1058,6 +1060,7 @@
       if (scanMode) {
         // Activate scan mode
         scanCount = 0;
+        scanSessionIds = new Set();
         banner.style.display = "flex";
         pill.classList.add("active");
         setSearchType("isbn");
@@ -1075,6 +1078,18 @@
         const input = document.getElementById("searchInput");
         input.placeholder = "Enter ISBN number (e.g. 9780743273565)";
         input.removeEventListener("blur", refocusForScan);
+
+        // Scan session finished: surface any possible duplicates from it (silent if none)
+        if (scanSessionIds.size) {
+          const ids = scanSessionIds;
+          scanSessionIds = new Set();
+          WR.openDuplicatesModal({
+            quietIfEmpty: true,
+            title: "Possible duplicates from this scan",
+            intro: "Some books you just scanned look like another version already in your library. Review them, merge them, or leave both.",
+            filterGroups: groups => groups.filter(g => g.some(b => ids.has(b.id)))
+          });
+        }
       }
     }
 
@@ -1328,6 +1343,12 @@
         };
 
         const success = await WR.addBookToUserCollection(modalBook, flags);
+
+        if (success === null) {   // cancelled at the "you may already have this" prompt
+          btn.disabled    = false;
+          btn.textContent = "Add to Collection";
+          return;
+        }
 
         if (success && selectedOption === "read" && selectedSub) {
           // Add a reading session

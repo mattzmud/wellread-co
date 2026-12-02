@@ -1077,7 +1077,8 @@
       };
 
       try {
-        await WR.addBookToUserCollection(book, flags);
+        const added = await WR.addBookToUserCollection(book, flags);
+        if (added === null) return;   // cancelled at the duplicate prompt
         userBook = await WR.getUserBook(bookId);
 
         const labels = {

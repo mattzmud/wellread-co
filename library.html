@@ -438,6 +438,17 @@
       }
     }
 
+    function dupeCountLabel() {
+      try {
+        const n = WR.findDuplicateGroups(allBooks).length;
+        return n ? ` (${n})` : "";
+      } catch (e) { return ""; }
+    }
+
+    function openDuplicates() {
+      WR.openDuplicatesModal({ onChange: () => loadAllBooks() });
+    }
+
     function noMatchesHTML() {
       return `<div class="no-matches">No books match your filters.</div>`;
     }
@@ -661,6 +672,7 @@
             <option value="author-asc">Author A–Z</option>
           </select>
           ${buildGenreSelect(getAvailableGenres(books), "applyLibraryGenre()")}
+          <button class="sort-select" id="dupesBtn" onclick="openDuplicates()" title="Find books that may be duplicates">📑 View duplicates${dupeCountLabel()}</button>
           </div>
           <div class="view-toggle">
             <button class="view-btn active" id="viewGrid" onclick="setView('grid')" title="Grid">▦</button>
@@ -1654,6 +1666,11 @@
 
     async function moveToLibrary(bookId) {
       const user = WR.getCurrentUser();
+      const wb   = allBooks.find(x => x.id === bookId);
+      if (wb) {
+        const matches = WR.findDuplicatesOf({ bookId, title: wb.title, author: wb.author }, allBooks);
+        if (matches.length && !(await WR.dupePromptDialog({ title: wb.title }, matches))) return;
+      }
       try {
         await WR.getDb().collection("users").doc(user.uid).collection("books").doc(bookId)
           .set({ inLibrary: true, onWishlist: false, libraryAddedMs: Date.now(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
@@ -1695,6 +1712,7 @@
     window.setView          = setView;
     window.applyLibrarySort = applyLibrarySort;
     window.onLibSearch      = onLibSearch;
+    window.openDuplicates   = openDuplicates;
     window.clearLibSearch   = clearLibSearch;
     window.toggleLending    = toggleLending;
     window.switchLendTab    = switchLendTab;
