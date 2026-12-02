@@ -1752,6 +1752,9 @@ async function addBookToUserCollection(book, flags = {}, opts = {}) {
     if (flags.inLibrary === true && !(snap.exists && snap.data().inLibrary)) {
       data.libraryAddedMs = Date.now();
     }
+    if (flags.onWishlist === true && !(snap.exists && snap.data().onWishlist)) {
+      data.wishlistAddedMs = Date.now();
+    }
     if (!snap.exists) {
       data.readingSessions = [];
       data.lendingHistory  = [];
