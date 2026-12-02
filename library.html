@@ -102,6 +102,25 @@
     }
     .view-btn.active { background: var(--amethyst); border-color: var(--amethyst); color: #FAF6EE; }
 
+    /* ── Unified toolbar: search → selects/view → status pills ── */
+    .lib-search { position: relative; margin-bottom: 0.75rem; }
+    .lib-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; pointer-events: none; opacity: 0.6; }
+    .lib-search input {
+      width: 100%; box-sizing: border-box;
+      font-family: 'Nunito Sans', sans-serif; font-size: 14px;
+      padding: 10px 36px 10px 36px; border: 1.5px solid var(--border); border-radius: 8px;
+      background: #fff; color: var(--deep-plum); outline: none;
+    }
+    .lib-search input:focus { border-color: var(--amethyst); }
+    .lib-search-clear {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      border: none; background: transparent; color: var(--terracotta);
+      font-size: 16px; cursor: pointer; padding: 6px 8px; display: none;
+    }
+    .lib-search.has-text .lib-search-clear { display: block; }
+    .controls-left { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .no-matches { text-align: center; padding: 2rem 1rem; color: var(--terracotta); font-size: 14px; }
+
     .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 1rem; }
     .filter-pill {
       padding: 6px 14px; border-radius: 20px; border: 1.5px solid var(--border);
@@ -371,6 +390,57 @@
     let currentView  = "grid";
     let activeFilter = "all";
     let activeGenre  = "";   // "" = all genres
+    let searchQuery  = "";   // normalized live search text (per tab)
+
+    // ── Smart search (title + author, any word order, partial words) ──
+    function normSearch(str) {
+      return String(str || "").toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    }
+
+    function applySearchFilter(books) {
+      if (!searchQuery) return books;
+      const terms = searchQuery.split(" ");
+      return books.filter(b => {
+        const hay = normSearch((b.title || "") + " " + (b.author || ""));
+        return terms.every(t => hay.includes(t));
+      });
+    }
+
+    function buildSearchBar() {
+      return `<div class="lib-search ${searchQuery ? "has-text" : ""}" id="libSearchWrap">
+        <span class="lib-search-icon">🔍</span>
+        <input type="search" id="libSearch" placeholder="Search your ${activeTab === "readlist" ? "reading log" : activeTab === "tbr" ? "TBR" : activeTab} by title or author…"
+               value="${WR.escapeHTML(searchQuery)}" oninput="onLibSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
+        <button class="lib-search-clear" onclick="clearLibSearch()" aria-label="Clear search">✕</button>
+      </div>`;
+    }
+
+    function onLibSearch(val) {
+      searchQuery = normSearch(val);
+      document.getElementById("libSearchWrap")?.classList.toggle("has-text", !!val);
+      refreshActiveTabBooks();
+    }
+
+    function clearLibSearch() {
+      const inp = document.getElementById("libSearch");
+      if (inp) { inp.value = ""; inp.focus(); }
+      onLibSearch("");
+    }
+
+    function refreshActiveTabBooks() {
+      switch (activeTab) {
+        case "library":  applyLibrarySort(); break;
+        case "readlist": applyReadSort();    break;
+        case "tbr":      setTBRFilter(activeFilter); break;
+        case "wishlist": refreshWishlistBooks(); break;
+      }
+    }
+
+    function noMatchesHTML() {
+      return `<div class="no-matches">No books match your filters.</div>`;
+    }
 
     function getAvailableGenres(books) {
       const seen = new Set();
@@ -456,6 +526,8 @@
     function switchTab(tab) {
       activeTab    = tab;
       activeFilter = "all";
+      activeGenre  = "";
+      searchQuery  = "";
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
       document.getElementById("tab-" + tab).classList.add("active");
       renderTab();
@@ -531,7 +603,9 @@
         </div>
 
         <!-- Controls -->
+        ${buildSearchBar()}
         <div class="controls-bar">
+          <div class="controls-left">
           <select class="sort-select" id="sortSelect" onchange="applyLibrarySort()">
             <option value="addedAt-desc">Recently Added</option>
             <option value="title-asc">Title A–Z</option>
@@ -539,6 +613,7 @@
             <option value="author-asc">Author A–Z</option>
           </select>
           ${buildGenreSelect(getAvailableGenres(books), "applyLibraryGenre()")}
+          </div>
           <div class="view-toggle">
             <button class="view-btn active" id="viewGrid" onclick="setView('grid')" title="Grid">▦</button>
             <button class="view-btn"        id="viewList" onclick="setView('list')" title="List">☰</button>
@@ -546,11 +621,12 @@
         </div>
 
         <!-- Books -->
-        <div id="libraryBooksArea">${renderLibraryBooks(sortLibraryBooks(applyGenreFilter(books), "addedAt-desc"))}</div>
+        <div id="libraryBooksArea">${renderLibraryBooks(sortLibraryBooks(applySearchFilter(applyGenreFilter(books)), "addedAt-desc"))}</div>
       `;
     }
 
     function renderLibraryBooks(books) {
+      if (!books.length && (searchQuery || activeGenre)) return noMatchesHTML();
       if (!books.length) return `
         <div class="empty-state">
           <span class="empty-icon">📚</span>
@@ -611,7 +687,7 @@
     function applyLibrarySort() {
       const val = document.getElementById("sortSelect")?.value || "addedAt-desc";
       let books = allBooks.filter(b => b.inLibrary);
-      books = sortLibraryBooks(applyGenreFilter(books), val);
+      books = sortLibraryBooks(applySearchFilter(applyGenreFilter(books)), val);
       const area = document.getElementById("libraryBooksArea");
       if (area) area.innerHTML = renderLibraryBooks(books);
     }
@@ -822,25 +898,28 @@
 
         <!-- List controls (hidden in calendar mode) -->
         <div id="listControls" style="display:${calendarView ? "none" : ""};">
-          <div class="controls-bar">
-            <select class="sort-select" id="readSort" onchange="applyReadSort()">
-              <option value="dateCompleted-desc">Recently Finished</option>
-              <option value="dateCompleted-asc">Oldest First</option>
-              <option value="title-asc">Title A–Z</option>
-              <option value="rating-desc">Highest Rated</option>
-            </select>
-            ${buildGenreSelect(getAvailableGenres(books), "applyReadGenre()")}
-            <div class="filter-row">
-              <button class="filter-pill active" id="pill-all"        onclick="setReadFilter('all')">All</button>
-              <button class="filter-pill"        id="pill-inprogress" onclick="setReadFilter('inprogress')">In Progress</button>
-              <button class="filter-pill"        id="pill-completed"  onclick="setReadFilter('completed')">Completed</button>
-              <button class="filter-pill"        id="pill-dnf"        onclick="setReadFilter('dnf')">DNF</button>
+          ${buildSearchBar()}
+          <div class="controls-bar" style="margin-bottom:0.75rem;">
+            <div class="controls-left">
+              <select class="sort-select" id="readSort" onchange="applyReadSort()">
+                <option value="dateCompleted-desc">Recently Finished</option>
+                <option value="dateCompleted-asc">Oldest First</option>
+                <option value="title-asc">Title A–Z</option>
+                <option value="rating-desc">Highest Rated</option>
+              </select>
+              ${buildGenreSelect(getAvailableGenres(books), "applyReadGenre()")}
             </div>
+          </div>
+          <div class="filter-row">
+            <button class="filter-pill active" id="pill-all"        onclick="setReadFilter('all')">All</button>
+            <button class="filter-pill"        id="pill-inprogress" onclick="setReadFilter('inprogress')">In Progress</button>
+            <button class="filter-pill"        id="pill-completed"  onclick="setReadFilter('completed')">Completed</button>
+            <button class="filter-pill"        id="pill-dnf"        onclick="setReadFilter('dnf')">DNF</button>
           </div>
         </div>
 
         <div id="readContent">
-          ${calendarView ? buildCalendar(books) : `<div id="readListBooks">${buildReadListBooks(applyGenreFilter(books))}</div>`}
+          ${calendarView ? buildCalendar(books) : `<div id="readListBooks">${buildReadListBooks(applySearchFilter(applyGenreFilter(books)))}</div>`}
         </div>`;
     }
 
@@ -954,7 +1033,7 @@
 
     function setReadFilter(filter) {
       activeFilter = filter;
-      document.querySelectorAll("#contentArea .filter-pill").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll("#contentArea .filter-pill[id^=\"pill-\"]").forEach(p => p.classList.remove("active"));
       document.getElementById("pill-" + filter)?.classList.add("active");
       applyReadSort();
     }
@@ -969,7 +1048,7 @@
       });
       if (activeFilter === "completed")  books = books.filter(b => b.readingSessions?.[0]?.completed);
       if (activeFilter === "dnf")        books = books.filter(b => b.readingSessions?.[0]?.dnf);
-      books = applyGenreFilter(books);
+      books = applySearchFilter(applyGenreFilter(books));
       books.sort((a, b) => {
         const sa = a.readingSessions?.[0] || {}, sb = b.readingSessions?.[0] || {};
         if (field === "dateCompleted") { const av = sa.endDate||"", bv = sb.endDate||""; return dir === "desc" ? bv.localeCompare(av) : av.localeCompare(bv); }
@@ -982,6 +1061,7 @@
     }
 
     function buildReadListBooks(books) {
+      if (!books.length && (searchQuery || activeGenre || activeFilter !== "all")) return noMatchesHTML();
       if (!books.length) return `<div class="empty-state"><span class="empty-icon">📖</span><h2 class="empty-title">Nothing here yet</h2><p class="empty-desc">Mark books as read to see them here.</p><a href="search.html" class="empty-btn">🔍 Find a Book</a></div>`;
       return `<div class="books-list">${books.map(b => {
         const s = b.readingSessions?.[0] || {};
@@ -1043,16 +1123,19 @@
 
       const tbrBooks = allBooks.filter(b => b.onTBR);
       document.getElementById("contentArea").innerHTML = `
+        ${buildSearchBar()}
         <div class="controls-bar" style="margin-bottom:0.75rem;">
-          <div class="filter-row">
-            <button class="filter-pill active" id="pill-all"     onclick="setTBRFilter('all')">All</button>
-            <button class="filter-pill"        id="pill-owned"   onclick="setTBRFilter('owned')">In My Library</button>
-            <button class="filter-pill"        id="pill-acquire" onclick="setTBRFilter('acquire')">Need to Acquire</button>
+          <div class="controls-left">
+            ${buildGenreSelect(getAvailableGenres(tbrBooks), "applyTBRGenre()")}
           </div>
-          ${buildGenreSelect(getAvailableGenres(tbrBooks), "applyTBRGenre()")}
+        </div>
+        <div class="filter-row">
+          <button class="filter-pill active" id="pill-all"     onclick="setTBRFilter('all')">All</button>
+          <button class="filter-pill"        id="pill-owned"   onclick="setTBRFilter('owned')">In My Library</button>
+          <button class="filter-pill"        id="pill-acquire" onclick="setTBRFilter('acquire')">Need to Acquire</button>
         </div>
         <p class="tbr-drag-note">☰ Drag cards to arrange your reading order — changes save automatically.</p>
-        <div id="tbrBooks">${buildTBRBooks(applyGenreFilter(sortByTbrOrder(tbrBooks)))}</div>`;
+        <div id="tbrBooks">${buildTBRBooks(applySearchFilter(applyGenreFilter(sortByTbrOrder(tbrBooks))))}</div>`;
 
       initTBRDragDrop();
     }
@@ -1064,12 +1147,12 @@
 
     function setTBRFilter(filter) {
       activeFilter = filter;
-      document.querySelectorAll("#contentArea .filter-pill").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll("#contentArea .filter-pill[id^=\"pill-\"]").forEach(p => p.classList.remove("active"));
       document.getElementById("pill-" + filter)?.classList.add("active");
       let books = sortByTbrOrder(allBooks.filter(b => b.onTBR));
       if (filter === "owned")   books = books.filter(b => b.inLibrary);
       if (filter === "acquire") books = books.filter(b => b.tbrNeedsAcquisition);
-      books = applyGenreFilter(books);
+      books = applySearchFilter(applyGenreFilter(books));
       const area = document.getElementById("tbrBooks");
       if (area) {
         area.innerHTML = buildTBRBooks(books);
@@ -1078,6 +1161,7 @@
     }
 
     function buildTBRBooks(books) {
+      if (!books.length && (searchQuery || activeGenre || activeFilter !== "all")) return noMatchesHTML();
       if (!books.length) return `<div class="empty-state"><span class="empty-icon">🔖</span><h2 class="empty-title">Your TBR list is empty</h2><p class="empty-desc">Add books you're planning to read.</p><a href="search.html" class="empty-btn">🔍 Find a Book</a></div>`;
       return `<div class="books-list" id="tbrList">${books.map(b => {
         const cover = b.coverURL ? `<img class="book-cover-img" src="${WR.escapeHTML(b.coverURL)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">` : "";
@@ -1106,6 +1190,15 @@
     // ── Drag and Drop Logic ───────────────────────────────────
     let dragSrcId = null;
     let saveTbrOrderTimer = null;
+
+    // When a filter/search hides some TBR books, keep hidden books in their slots
+    // and only re-arrange the visible ones.
+    function mergeVisibleTbrOrder(visibleIds) {
+      const full = sortByTbrOrder(allBooks.filter(b => b.onTBR)).map(b => b.id);
+      const vis  = new Set(visibleIds);
+      let i = 0;
+      return full.map(id => vis.has(id) ? visibleIds[i++] : id);
+    }
 
     function initTBRDragDrop() {
       const list = document.getElementById("tbrList");
@@ -1194,7 +1287,7 @@
         if (srcIdx < tgtIdx) targetCard.after(touchDragCard);
         else targetCard.before(touchDragCard);
 
-        tbrOrder = [...list.querySelectorAll(".book-card[data-id]")].map(c => c.dataset.id);
+        tbrOrder = mergeVisibleTbrOrder([...list.querySelectorAll(".book-card[data-id]")].map(c => c.dataset.id));
         clearTimeout(saveTbrOrderTimer);
         saveTbrOrderTimer = setTimeout(saveTbrOrder, 800);
         WR.showToast("Order saved 🔖", "success");
@@ -1245,7 +1338,7 @@
       }
 
       // Update tbrOrder from new DOM order
-      tbrOrder = [...list.querySelectorAll(".book-card[data-id]")].map(c => c.dataset.id);
+      tbrOrder = mergeVisibleTbrOrder([...list.querySelectorAll(".book-card[data-id]")].map(c => c.dataset.id));
 
       // Debounce save to Firestore
       clearTimeout(saveTbrOrderTimer);
@@ -1387,25 +1480,19 @@
           <p style="font-size:12px;color:var(--terracotta);margin-top:6px;">Anyone with this link can view your wishlist — no account needed.</p>
         </div>
 
-        <!-- Sort + View controls -->
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:1rem;flex-wrap:wrap;">
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${[
-              ["added-desc", "Recently Added"],
-              ["title-asc",  "Title A–Z"],
-              ["author-asc", "Author A–Z"]
-            ].map(([val, label]) => `
-              <button onclick="setWishlistSort('${val}')" id="wsort-${val}"
-                style="font-family:'Nunito Sans',sans-serif;font-size:12px;font-weight:600;padding:5px 12px;border-radius:20px;cursor:pointer;border:1.5px solid ${wishlistSort === val ? "var(--amethyst)" : "var(--border)"};background:${wishlistSort === val ? "var(--amethyst)" : "#fff"};color:${wishlistSort === val ? "#FAF6EE" : "var(--deep-plum)"};">
-                ${label}
-              </button>`).join("")}
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;">
+        <!-- Search + Sort + View controls -->
+        ${buildSearchBar()}
+        <div class="controls-bar">
+          <div class="controls-left">
+            <select class="sort-select" id="wishlistSortSelect" onchange="setWishlistSort(this.value)">
+              ${[["added-desc", "Recently Added"], ["title-asc", "Title A–Z"], ["author-asc", "Author A–Z"]]
+                .map(([val, label]) => `<option value="${val}" ${wishlistSort === val ? "selected" : ""}>${label}</option>`).join("")}
+            </select>
             ${buildGenreSelect(getAvailableGenres(allWish), "applyWishlistGenre()")}
-            <div class="view-toggle">
-              <button class="view-btn ${wishlistView === "grid" ? "active" : ""}" id="wViewGrid" onclick="setWishlistView('grid')" title="Grid">▦</button>
-              <button class="view-btn ${wishlistView === "list" ? "active" : ""}" id="wViewList" onclick="setWishlistView('list')" title="List">☰</button>
-            </div>
+          </div>
+          <div class="view-toggle">
+            <button class="view-btn ${wishlistView === "grid" ? "active" : ""}" id="wViewGrid" onclick="setWishlistView('grid')" title="Grid">▦</button>
+            <button class="view-btn ${wishlistView === "list" ? "active" : ""}" id="wViewList" onclick="setWishlistView('list')" title="List">☰</button>
           </div>
         </div>
 
@@ -1423,13 +1510,6 @@
       localStorage.setItem("wr-wishlist-sort", val);
       const books = allBooks.filter(b => b.onWishlist);
       document.getElementById("wishlistBooks").innerHTML = buildWishlistBooks(books);
-      ["added-desc","title-asc","author-asc"].forEach(v => {
-        const btn = document.getElementById(`wsort-${v}`);
-        if (!btn) return;
-        btn.style.borderColor = v === val ? "var(--amethyst)" : "var(--border)";
-        btn.style.background  = v === val ? "var(--amethyst)" : "#fff";
-        btn.style.color       = v === val ? "#FAF6EE" : "var(--deep-plum)";
-      });
     }
 
     function setWishlistView(val) {
@@ -1441,11 +1521,17 @@
       document.getElementById("wViewList").classList.toggle("active", val === "list");
     }
 
+    function refreshWishlistBooks() {
+      const el = document.getElementById("wishlistBooks");
+      if (el) el.innerHTML = buildWishlistBooks(allBooks.filter(b => b.onWishlist));
+    }
+
     function buildWishlistBooks(books) {
+      if (books.length && !applySearchFilter(applyGenreFilter([...books])).length) return noMatchesHTML();
       if (!books.length) return `<div class="empty-state"><span class="empty-icon">⭐</span><h2 class="empty-title">Your wishlist is empty</h2><p class="empty-desc">Add books you want to buy, borrow, or read.</p><a href="search.html" class="empty-btn">🔍 Find a Book</a></div>`;
 
-      // Apply sort and genre filter
-      const sorted = applyGenreFilter([...books]).sort((a, b) => {
+      // Apply search, genre filter and sort
+      const sorted = applySearchFilter(applyGenreFilter([...books])).sort((a, b) => {
         if (wishlistSort === "title-asc")  return WR.titleSortKey(a.title).localeCompare(WR.titleSortKey(b.title));
         if (wishlistSort === "author-asc") return WR.authorSortKey(a.author).localeCompare(WR.authorSortKey(b.author));
         // added-desc (default): newest first
@@ -1560,6 +1646,8 @@
     window.switchTab        = switchTab;
     window.setView          = setView;
     window.applyLibrarySort = applyLibrarySort;
+    window.onLibSearch      = onLibSearch;
+    window.clearLibSearch   = clearLibSearch;
     window.toggleLending    = toggleLending;
     window.switchLendTab    = switchLendTab;
     window.openBookModal    = openBookModal;
