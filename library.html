@@ -499,15 +499,63 @@
           if (usnap.exists) {
             isPublic = usnap.data().profileVisibility?.wishlist !== false;
             tbrOrder = usnap.data().tbrOrder || [];
+            needsGenreBackfill = (usnap.data().genreVersion || 0) < GENRE_VERSION;
           }
         } catch (e) {
           console.error("User settings load error:", e);
         }
 
         renderTab();
+        if (needsGenreBackfill) backfillGenres(user.uid);
       } catch (e) {
         console.error("Error loading books:", e);
         WR.showToast("Error loading your books. Please refresh.", "error");
+      }
+    }
+
+    // ── One-time genre backfill (runs automatically on first library open) ──
+    const GENRE_VERSION = 2;
+    let needsGenreBackfill = false;
+
+    async function backfillGenres(uid) {
+      try {
+        const db   = WR.getDb();
+        const ids  = allBooks.map(b => b.id);
+        const glob = {};
+        for (let i = 0; i < ids.length; i += 10) {
+          const snap = await db.collection("books")
+            .where(firebase.firestore.FieldPath.documentId(), "in", ids.slice(i, i + 10)).get();
+          snap.forEach(d => { glob[d.id] = d.data(); });
+        }
+
+        const userBooks = db.collection("users").doc(uid).collection("books");
+        let batch = db.batch(), ops = 0, changed = 0;
+        const commits = [];
+        const flush = () => { if (ops) { commits.push(batch.commit()); batch = db.batch(); ops = 0; } };
+
+        for (const b of allBooks) {
+          const g    = glob[b.id];
+          const next = WR.reclassifyGenres(g?.categories, b.genres);
+          if (JSON.stringify(next) !== JSON.stringify(b.genres || [])) {
+            batch.set(userBooks.doc(b.id), { genres: next }, { merge: true }); ops++;
+            b.genres = next; changed++;
+          }
+          // Also clean the shared record so other readers adding this book get clean genres
+          if (g) {
+            const gNext = g.categories?.length ? WR.normalizeGenres(g.categories) : next;
+            if (JSON.stringify(gNext) !== JSON.stringify(g.genres || [])) {
+              batch.set(db.collection("books").doc(b.id), { genres: gNext }, { merge: true }); ops++;
+            }
+          }
+          if (ops >= 400) flush();
+        }
+        flush();
+        await Promise.all(commits);
+        await db.collection("users").doc(uid).set({ genreVersion: GENRE_VERSION }, { merge: true });
+        needsGenreBackfill = false;
+        if (changed) { renderTab(); WR.showToast("Genres tidied up ✨", "success"); }
+      } catch (e) {
+        console.error("Genre backfill error:", e);   // will retry next visit
       }
     }
 
