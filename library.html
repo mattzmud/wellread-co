@@ -514,7 +514,7 @@
     }
 
     // ── One-time genre backfill (runs automatically on first library open) ──
-    const GENRE_VERSION = 2;
+    const GENRE_VERSION = 4;
     let needsGenreBackfill = false;
 
     async function backfillGenres(uid) {
@@ -535,14 +535,14 @@
 
         for (const b of allBooks) {
           const g    = glob[b.id];
-          const next = WR.reclassifyGenres(g?.categories, b.genres);
+          const next = WR.reclassifyGenres(g?.categories, b.genres, g?.title || b.title, g?.description);
           if (JSON.stringify(next) !== JSON.stringify(b.genres || [])) {
             batch.set(userBooks.doc(b.id), { genres: next }, { merge: true }); ops++;
             b.genres = next; changed++;
           }
           // Also clean the shared record so other readers adding this book get clean genres
           if (g) {
-            const gNext = g.categories?.length ? WR.normalizeGenres(g.categories) : next;
+            const gNext = next;
             if (JSON.stringify(gNext) !== JSON.stringify(g.genres || [])) {
               batch.set(db.collection("books").doc(b.id), { genres: gNext }, { merge: true }); ops++;
             }
