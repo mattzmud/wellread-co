@@ -1684,6 +1684,9 @@ async function addBookToUserCollection(book, flags = {}) {
 
     // Only set these on first add (merge:true won't overwrite existing arrays)
     const snap = await ref.get();
+    if (flags.inLibrary === true && !(snap.exists && snap.data().inLibrary)) {
+      data.libraryAddedMs = Date.now();
+    }
     if (!snap.exists) {
       data.readingSessions = [];
       data.lendingHistory  = [];
@@ -1850,14 +1853,46 @@ function getBadgeDef(badgeId) {
 }
 
 function getBadgeMonthLabel(badgeId) {
-  const parts = badgeId.split("_");
-  if (parts.length < 5) return "";
-  const year  = parts[parts.length - 2];
-  const month = parts[parts.length - 1];
-  try {
-    return new Date(year, parseInt(month) - 1, 1)
-      .toLocaleString("default", { month: "long", year: "numeric" });
-  } catch { return ""; }
+  // goal_met_2026_07 -> "Jul 2026"; annual_goal_met_2026 -> "2026"
+  let m = String(badgeId).match(/_(\d{4})_(\d{1,2})$/);
+  if (m) return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  m = String(badgeId).match(/_(\d{4})$/);
+  return m ? m[1] : "";
+}
+
+// ─── Sort helpers ────────────────────────────────────────────
+// Title key: lowercase, drop leading "the/a/an", strip punctuation
+function titleSortKey(title) {
+  return String(title || "").toLowerCase().trim()
+    .replace(/^[^a-z0-9]+/, "")
+    .replace(/^(the|a|an)\s+/, "")
+    .replace(/^[^a-z0-9]+/, "");
+}
+
+// Author key: last name of the FIRST author, then full name for tie-breaks
+function authorSortKey(author) {
+  const first = String(author || "").split(/,|;|&| and /i)[0].trim();
+  if (!first) return "";
+  const words = first.replace(/\./g, ". ").split(/\s+/).filter(Boolean);
+  const suffixes = new Set(["jr.", "jr", "sr.", "sr", "ii", "iii", "iv", "md", "phd"]);
+  while (words.length > 1 && suffixes.has(words[words.length - 1].toLowerCase())) words.pop();
+  const last = words[words.length - 1].toLowerCase();
+  return last + " " + first.toLowerCase();
+}
+
+// Firestore Timestamp / millis / Date -> millis
+function tsMillis(t) {
+  if (!t) return 0;
+  if (typeof t === "number") return t;
+  if (typeof t.toMillis === "function") return t.toMillis();
+  if (t.seconds != null) return t.seconds * 1000;
+  const d = new Date(t).getTime();
+  return isNaN(d) ? 0 : d;
+}
+
+// When a book joined the library (falls back to first-saved time)
+function libraryAddedMillis(b) {
+  return b?.libraryAddedMs || tsMillis(b?.addedAt);
 }
 
 async function checkBadges(context = {}) {
@@ -2012,8 +2047,8 @@ async function showBadgePopupIfNeeded() {
       const def    = getBadgeDef(b.id);
       if (!def) return "";
       const rarity = RARITY_COLORS[def.rarity] || RARITY_COLORS.common;
-      const monthLabel = (b.id.startsWith("goal_met_") || b.id.startsWith("goal_surpassed_"))
-        ? ` <span style="font-size:10px;opacity:0.7;">${getBadgeMonthLabel(b.id)}</span>` : "";
+      const lbl = getBadgeMonthLabel(b.id);
+      const monthLabel = lbl ? ` <span style="font-size:10px;opacity:0.7;">${lbl}</span>` : "";
       return `
         <div style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;background:${rarity.bg};border:1.5px solid ${rarity.border};margin-bottom:8px;">
           <span style="font-size:28px;flex-shrink:0;">${def.icon}</span>
@@ -2074,7 +2109,7 @@ function buildBadgeGrid(earnedBadges) {
     const earned = !!entry;
     const rarity = RARITY_COLORS[def.rarity] || RARITY_COLORS.common;
     const dateLabel = earned && entry.earnedAt
-      ? new Date(entry.earnedAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })
+      ? new Date(entry.earnedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
       : null;
 
     rows.push(`
@@ -2139,6 +2174,9 @@ window.WR = {
   getAuth:        () => _auth,
   isAdmin:        () => ADMIN_UIDS.includes(_currentUser?.uid),
   signOut,
+  titleSortKey,
+  authorSortKey,
+  libraryAddedMillis,
 
   // Notifications
   createNotification,
