@@ -1261,7 +1261,7 @@ async function searchOpenLibraryTitle(query) {
           publisher:     "",
           publishedDate: d.first_publish_year?.toString() || "",
           pageCount:     d.number_of_pages_median || null,
-          categories:    d.subject?.slice(0, 3) || [],
+          categories:    d.subject?.slice(0, 12) || [],
           coverURL:      cover,
           seriesInfo:    null,
           averageRating: null,
@@ -1324,92 +1324,85 @@ async function getOpenLibraryByISBN(isbn) {
 }
 
 // ─── Genre Normalization ─────────────────────────────────────
-const GENRE_MAP = {
-  // Fiction broad
-  "fiction":              "Fiction",
-  "literary fiction":     "Fiction",
-  "general":              "Fiction",
-  // Genres
-  "mystery":              "Mystery",
-  "mystery & detective":  "Mystery",
-  "crime":                "Mystery",
-  "thriller":             "Thriller",
-  "suspense":             "Thriller",
-  "horror":               "Horror",
-  "romance":              "Romance",
-  "love stories":         "Romance",
-  "science fiction":      "Sci-Fi",
-  "sci-fi":               "Sci-Fi",
-  "fantasy":              "Fantasy",
-  "historical fiction":   "Historical Fiction",
-  "historical":           "Historical Fiction",
-  "adventure":            "Adventure",
-  "action & adventure":   "Adventure",
-  "graphic novel":        "Graphic Novel",
-  "comics":               "Graphic Novel",
-  "humor":                "Humor",
-  "humour":               "Humor",
-  "satire":               "Humor",
-  // Non-fiction
-  "biography":            "Biography",
-  "autobiography":        "Biography",
-  "biography & autobiography": "Biography",
-  "memoir":               "Memoir",
-  "self-help":            "Self-Help",
-  "personal development": "Self-Help",
-  "business":             "Business",
-  "economics":            "Business",
-  "psychology":           "Psychology",
-  "science":              "Science",
-  "nature":               "Science",
-  "history":              "History",
-  "political science":    "Politics",
-  "politics":             "Politics",
-  "social science":       "Social Science",
-  "sociology":            "Social Science",
-  "philosophy":           "Philosophy",
-  "religion":             "Religion",
-  "spirituality":         "Religion",
-  "cooking":              "Food & Drink",
-  "food":                 "Food & Drink",
-  "health":               "Health & Wellness",
-  "fitness":              "Health & Wellness",
-  "travel":               "Travel",
-  "art":                  "Art & Design",
-  "design":               "Art & Design",
-  "music":                "Music",
-  "sports":               "Sports",
-  "technology":           "Technology",
-  "computers":            "Technology",
-  "true crime":           "True Crime",
-  "parenting":            "Parenting",
-  "family":               "Parenting",
-  // Young readers
-  "young adult":          "Young Adult",
-  "juvenile fiction":     "Children's",
-  "children":             "Children's",
-  "picture books":        "Children's",
-};
+// Only genres from this fixed list are ever stored. Raw category/subject text
+// (e.g. Open Library subjects like "Leukemia") is classified into it by keyword.
+const GENRE_LIST = [
+  "Mystery", "Thriller", "Romance", "Fantasy", "Science Fiction", "Horror",
+  "Historical Fiction", "Contemporary Fiction", "Classics", "Young Adult", "Children's",
+  "Graphic Novels & Comics", "Poetry & Drama", "Humor",
+  "Biography & Memoir", "True Crime", "History", "Self-Help", "Business & Money",
+  "Science & Nature", "Health & Wellness", "Religion & Spirituality", "Politics & Society",
+  "Cooking & Food", "Travel", "Arts & Hobbies",
+  "Fiction", "Nonfiction", "General"
+];
+
+// Ordered by priority: earlier rules win the (max 3) genre slots.
+// Each rule is tested against ONE raw category string at a time (lowercased).
+const GENRE_RULES = [
+  ["True Crime",              /true crime/],
+  ["Mystery",                 /mystery|detective|whodunit|cozy|crime fiction|police procedural/],
+  ["Thriller",                /thriller|suspense|espionage|\bspy\b|legal fiction/],
+  ["Romance",                 /romance|love stories|romantic/],
+  ["Science Fiction",         /science fiction|sci-?fi|dystopia|cyberpunk|space opera|time travel/],
+  ["Fantasy",                 /fantasy|fairy tale|dragons?|wizards?|magic|paranormal|mythology/],
+  ["Horror",                  /horror|ghost stor|vampire|supernatural|occult/],
+  ["Historical Fiction",      /historical fiction|(historical|war|world war|civil war).*(fiction|novel)|(fiction|novel).*historical/],
+  ["Graphic Novels & Comics", /comic|graphic novel|manga/],
+  ["Poetry & Drama",          /poetry|poems|\bdrama\b|\bplays?\b/],
+  ["Humor",                   /humou?r|comedy|satire/],
+  ["Classics",                /classic/],
+  ["Contemporary Fiction",    /contemporary|literary|family life|domestic|women'?s fiction|friendship|coming of age|sagas?/],
+  ["Biography & Memoir",      /biograph|memoir|autobiograph/],
+  ["Self-Help",               /self-?help|self-?improvement|personal (growth|development)|motivation|productivity|habits|parenting|relationships/],
+  ["Business & Money",        /business|econom|financ|invest|manag|entrepreneur|marketing|leadership|\bmoney\b/],
+  ["Health & Wellness",       /health|fitness|diet|nutrition|wellness|medic|psycholog|mental|mindful/],
+  ["Religion & Spirituality", /religio|spiritual|bible|christian|faith|theolog|buddh|islam|jewish|\bgod\b/],
+  ["Science & Nature",        /^(?!.*(?:social|political) science).*(?:science(?! fiction)|nature|biolog|physics|chemistry|astronom|mathemat|technolog|computers?|environment|animals|ecolog)/],
+  ["Politics & Society",      /politic|social science|sociolog|current events|philosoph|\blaw\b|government|true story|activism/],
+  ["Cooking & Food",          /cook|food|recipe|baking|beverage|\bwine\b|drink/],
+  ["Travel",                  /travel|guidebook|voyages/],
+  ["Arts & Hobbies",          /\bart\b|\barts\b|design|photograph|architecture|music|craft|hobb|garden|sports|games|house|home|pets/],
+  ["History",                 /history|ancient|medieval|\bwars?\b/],
+  ["Children's",              /juvenile|children|picture book|board book|early reader/],
+  ["Young Adult",             /young adult|\bteen/],
+];
 
 function normalizeGenres(categories) {
   if (!categories?.length) return [];
-  const seen   = new Set();
-  const result = [];
+  // Flatten "Fiction / Fantasy / Epic" and "a, b" style entries into separate parts
+  const parts = [];
+  categories.forEach(c => {
+    String(c || "").split(/\/|,|;/).forEach(p => { p = p.trim().toLowerCase(); if (p) parts.push(p); });
+  });
+  if (!parts.length) return [];
 
-  for (const cat of categories) {
-    // Take only the first segment before "/" (e.g. "Fiction / Thriller" → "Fiction")
-    const first = cat.split("/")[0].trim().toLowerCase();
-    const clean = GENRE_MAP[first] || toTitleCase(first);
-    if (clean && !seen.has(clean) && result.length < 3) {
-      seen.add(clean);
-      result.push(clean);
-    }
+  const joined   = parts.join(" | ");
+  const hasFic   = /fiction|novel|stories/.test(joined.replace(/non-?fiction/g, ""));
+  const hasNon   = /non-?fiction/.test(joined);
+  const result   = [];
+
+  for (const [genre, re] of GENRE_RULES) {
+    if (result.length >= 3) break;
+    const hit = parts.some(p => {
+      // "Fiction / Historical / General": the word fiction and "historical" arrive as separate parts
+      if (genre === "Historical Fiction" && hasFic && /historical/.test(p)) return true;
+      if (!re.test(p)) return false;
+      // "History" must not come from a fiction-ish tag (e.g. "Historical fiction")
+      if (genre === "History" && /fiction|novel/.test(p)) return false;
+      return true;
+    });
+    if (hit && !result.includes(genre)) result.push(genre);
   }
-  return result;
+
+  if (result.length) return result;
+  if (hasFic && !hasNon) return ["Fiction"];
+  if (hasNon) return ["Nonfiction"];
+  return ["General"];
 }
 
-function toTitleCase(str) {
-  return str.replace(/\b\w/g, c => c.toUpperCase());
+// Re-clean genres for a stored book: combine raw categories with whatever genres were saved
+function reclassifyGenres(categories, existingGenres) {
+  return normalizeGenres([...(categories || []), ...(existingGenres || [])]);
 }
 
 function normalizeGoogleBook(item) {
@@ -1636,7 +1629,7 @@ async function saveBookToDb(book) {
       publishedDate: book.publishedDate || "",
       pageCount:     book.pageCount     || null,
       categories:    book.categories    || [],
-      genres:        book.genres        || normalizeGenres(book.categories || []),
+      genres:        reclassifyGenres(book.categories, book.genres),
       seriesInfo:    book.seriesInfo    || null,
       coverURL:      book.coverURL      || null,
       averageRating: book.averageRating || null,
@@ -1671,7 +1664,7 @@ async function addBookToUserCollection(book, flags = {}) {
       title:     book.title   || "",
       author:    Array.isArray(book.authors) ? book.authors.join(", ") : (book.author || ""),
       coverURL:  book.coverURL || null,
-      genres:    book.genres  || normalizeGenres(book.categories || []),
+      genres:    reclassifyGenres(book.categories, book.genres),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     };
 
@@ -2201,6 +2194,8 @@ window.WR = {
   getGoogleBookByISBN,
   getOpenLibraryByISBN,
   normalizeGenres,
+  reclassifyGenres,
+  GENRE_LIST,
   normalizeGoogleBook,
 
   // UI
