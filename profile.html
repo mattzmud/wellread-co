@@ -1020,7 +1020,7 @@
           .filter(([k]) => k.startsWith(String(thisYear)))
           .reduce((s, [, e]) => s + (e.target || 0), 0);
         const currentTarget = (goal?.month === thisMonth ? goal.target : 0);
-        const remaining     = Math.max(0, annual.target - pastMonthlyTotal - currentTarget);
+        const remaining     = Math.max(0, annual.target - booksThisYear);
 
         annualHTML = `
           <div style="background:linear-gradient(135deg,#FFF8E7,#FFF3D0);border:1.5px solid #E8C96A;border-radius:10px;padding:1rem;margin-bottom:1rem;">
@@ -1034,7 +1034,7 @@
             <div style="font-size:11px;color:#8B6400;">
               ${aPct >= 100
                 ? (booksThisYear > annual.target ? "🏆 Annual goal surpassed!" : "🎉 Annual goal complete!")
-                : `${aPct}% · ${remaining > 0 ? `${remaining} books remaining after monthly goals` : "Monthly goals cover the annual goal"}`}
+                : `${aPct}% · ${remaining > 0 ? `${remaining} book${remaining === 1 ? "" : "s"} remaining` : "Goal reached!"}`}
             </div>
           </div>`;
       }

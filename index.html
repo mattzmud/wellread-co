@@ -1072,7 +1072,7 @@
         return (g?.month === thisMonth ? g.target : 0);
       })();
       const totalMonthlyGoals = monthlyGoalsThisYear + currentMonthGoal;
-      const remaining = Math.max(0, target - totalMonthlyGoals);
+      const remaining = Math.max(0, target - booksThisYear);
 
       let titleText;
       if (booksThisYear > target) {
@@ -1086,7 +1086,7 @@
       document.getElementById("annualGoalTitle").textContent  = titleText;
       document.getElementById("annualGoalFill").style.width   = pct + "%";
       document.getElementById("annualGoalLabel").innerHTML    =
-        `<strong>${pct}%</strong> complete · ${remaining > 0 ? `${remaining} books remaining after monthly goals` : "All books accounted for in monthly goals!"}`;
+        `<strong>${pct}%</strong> complete · ${remaining > 0 ? `${remaining} book${remaining === 1 ? "" : "s"} remaining` : "Goal reached!"}`;
       document.getElementById("annualGoalBtnText").textContent = "Edit Goal";
     }
 

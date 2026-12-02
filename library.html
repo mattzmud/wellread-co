@@ -546,7 +546,7 @@
         </div>
 
         <!-- Books -->
-        <div id="libraryBooksArea">${renderLibraryBooks(applyGenreFilter(books))}</div>
+        <div id="libraryBooksArea">${renderLibraryBooks(sortLibraryBooks(applyGenreFilter(books), "addedAt-desc"))}</div>
       `;
     }
 
@@ -610,17 +610,22 @@
 
     function applyLibrarySort() {
       const val = document.getElementById("sortSelect")?.value || "addedAt-desc";
-      const [field, dir] = val.split("-");
       let books = allBooks.filter(b => b.inLibrary);
-      books = applyGenreFilter(books);
-      books.sort((a, b) => {
-        if (field === "addedAt") { const av = a.addedAt?.seconds||0, bv = b.addedAt?.seconds||0; return dir === "desc" ? bv-av : av-bv; }
-        if (field === "title")  { const av = (a.title||"").toLowerCase(), bv = (b.title||"").toLowerCase(); return dir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av); }
-        if (field === "author") { const av = (a.author||"").toLowerCase(), bv = (b.author||"").toLowerCase(); return av.localeCompare(bv); }
-        return 0;
-      });
+      books = sortLibraryBooks(applyGenreFilter(books), val);
       const area = document.getElementById("libraryBooksArea");
       if (area) area.innerHTML = renderLibraryBooks(books);
+    }
+
+    function sortLibraryBooks(books, val) {
+      const [field, dir] = val.split("-");
+      books = [...books];
+      books.sort((a, b) => {
+        if (field === "addedAt") { const av = WR.libraryAddedMillis(a), bv = WR.libraryAddedMillis(b); return dir === "desc" ? bv-av : av-bv; }
+        if (field === "title")  { const av = WR.titleSortKey(a.title), bv = WR.titleSortKey(b.title); return dir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av); }
+        if (field === "author") { const av = WR.authorSortKey(a.author), bv = WR.authorSortKey(b.author); return av.localeCompare(bv); }
+        return 0;
+      });
+      return books;
     }
 
     function setView(view) {
@@ -969,7 +974,7 @@
         const sa = a.readingSessions?.[0] || {}, sb = b.readingSessions?.[0] || {};
         if (field === "dateCompleted") { const av = sa.endDate||"", bv = sb.endDate||""; return dir === "desc" ? bv.localeCompare(av) : av.localeCompare(bv); }
         if (field === "rating") return dir === "desc" ? (sb.rating||0)-(sa.rating||0) : (sa.rating||0)-(sb.rating||0);
-        if (field === "title")  { const av = (a.title||"").toLowerCase(), bv = (b.title||"").toLowerCase(); return av.localeCompare(bv); }
+        if (field === "title")  { return WR.titleSortKey(a.title).localeCompare(WR.titleSortKey(b.title)); }
         return 0;
       });
       const area = document.getElementById("readListBooks");
@@ -1441,8 +1446,8 @@
 
       // Apply sort and genre filter
       const sorted = applyGenreFilter([...books]).sort((a, b) => {
-        if (wishlistSort === "title-asc")  return (a.title  || "").localeCompare(b.title  || "");
-        if (wishlistSort === "author-asc") return (a.author || "").localeCompare(b.author || "");
+        if (wishlistSort === "title-asc")  return WR.titleSortKey(a.title).localeCompare(WR.titleSortKey(b.title));
+        if (wishlistSort === "author-asc") return WR.authorSortKey(a.author).localeCompare(WR.authorSortKey(b.author));
         // added-desc (default): newest first
         const tA = a.addedAt?.seconds || 0;
         const tB = b.addedAt?.seconds || 0;
@@ -1517,7 +1522,7 @@
       const user = WR.getCurrentUser();
       try {
         await WR.getDb().collection("users").doc(user.uid).collection("books").doc(bookId)
-          .set({ inLibrary: true, onWishlist: false, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+          .set({ inLibrary: true, onWishlist: false, libraryAddedMs: Date.now(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
         const idx = allBooks.findIndex(b => b.id === bookId);
         if (idx !== -1) { allBooks[idx].inLibrary = true; allBooks[idx].onWishlist = false; }
         updateCounts();

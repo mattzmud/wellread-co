@@ -527,7 +527,7 @@
         await WR.getDb()
           .collection("users").doc(user.uid)
           .collection("books").doc(bookId)
-          .set({ inLibrary: true, onWishlist: false,
+          .set({ inLibrary: true, onWishlist: false, libraryAddedMs: Date.now(),
             updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
         allBooks = allBooks.filter(b => b.id !== bookId);
         updateSubtitle();
