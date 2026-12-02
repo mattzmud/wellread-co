@@ -1332,7 +1332,7 @@ const GENRE_LIST = [
   "Graphic Novels & Comics", "Poetry & Drama", "Humor",
   "Biography & Memoir", "True Crime", "History", "Self-Help", "Business & Money",
   "Science & Nature", "Health & Wellness", "Religion & Spirituality", "Politics & Society",
-  "Cooking & Food", "Travel", "Arts & Hobbies",
+  "Cooking & Food", "Travel", "Arts & Hobbies", "LGBTQ+",
   "Fiction", "Nonfiction", "General"
 ];
 
@@ -1343,6 +1343,7 @@ const GENRE_RULES = [
   ["Mystery",                 /mystery|detective|whodunit|cozy|crime fiction|police procedural/],
   ["Thriller",                /thriller|suspense|espionage|\bspy\b|legal fiction/],
   ["Romance",                 /romance|love stories|romantic/],
+  ["LGBTQ+",                  /lgbt|\bgay\b|lesbian|bisexual|transgender|\bqueer|homosexual|same-sex|nonbinary|non-binary/],
   ["Science Fiction",         /science fiction|sci-?fi|dystopia|cyberpunk|space opera|time travel/],
   ["Fantasy",                 /fantasy|fairy tale|dragons?|wizards?|magic|paranormal|mythology/],
   ["Horror",                  /horror|ghost stor|vampire|supernatural|occult/],
@@ -1400,9 +1401,67 @@ function normalizeGenres(categories) {
   return ["General"];
 }
 
-// Re-clean genres for a stored book: combine raw categories with whatever genres were saved
-function reclassifyGenres(categories, existingGenres) {
-  return normalizeGenres([...(categories || []), ...(existingGenres || [])]);
+// ── Second pass: infer genres from title + description when categories are too generic ──
+// kind: "f" fiction-only, "n" nonfiction-only, "b" either
+const GENRE_CUES = [
+  ["Mystery", "f", [[/\b(murder|murdered|detective|sleuth|whodunit|homicide|private investigator)\b/, 2], [/\b(investigat\w*|killer|clues?|crime scene|police|missing|disappear\w*)\b/, 1]]],
+  ["Thriller", "f", [[/\b(thriller|assassin|espionage|conspiracy|heart-?pounding|pulse-?pounding|psychological suspense|serial killer)\b/, 2], [/\b(suspense|kidnap\w*|hunted|danger\w*|twist\w*|race against)\b/, 1]]],
+  ["Romance", "f", [[/\b(romance|love story|falling in love|fall in love|enemies[- ]to[- ]lovers|meet[- ]cute|second chance|swoon\w*)\b/, 2], [/\b(romantic|passion\w*|lovers?|kiss\w*|his heart|her heart|wedding)\b/, 1]]],
+  ["LGBTQ+", "b", [[/\b(lgbtq\+?|lgbt|queer|gay|lesbian|bisexual|transgender|nonbinary|non-binary|same-sex|coming out)\b/, 2]]],
+  ["Fantasy", "f", [[/\b(wizards?|dragons?|sorcer\w*|fae|faerie|elves|elf|witch(es)?|enchanted|magical kingdom|prophecy)\b/, 2], [/\b(magic\w*|kingdom|realm|quest|sword|throne|curse\w*|spell)\b/, 1]]],
+  ["Science Fiction", "f", [[/\b(science fiction|spaceship|starship|galaxy|alien\w*|dystopian?|android|artificial intelligence|time travel|interstellar|cyborg)\b/, 2], [/\b(space|planet\w*|future|robots?|technology|colony|apocalypse)\b/, 1]]],
+  ["Horror", "f", [[/\b(horror|haunt\w*|ghosts?|demons?|possess\w*|terrifying|nightmare\w*|macabre)\b/, 2], [/\b(creepy|sinister|blood\w*|dread|evil|monster\w*)\b/, 1]]],
+  ["Historical Fiction", "f", [[/\b(world war|victorian|regency|medieval|civil war|18th century|19th century|1[0-9]00s|set in 1[0-9]{3})\b/, 2], [/\b(historical|revolution|empire|during the war|wartime)\b/, 1]]],
+  ["Young Adult", "f", [[/\b(high school|teenage\w*|teen\b|seventeen-year-old|sixteen-year-old|fifteen-year-old|ya\b)/, 2], [/\b(coming[- ]of[- ]age|prom|senior year)\b/, 1]]],
+  ["Contemporary Fiction", "f", [[/\b(family secrets?|family drama|marriage|divorce|sisters?|brothers?|siblings?|mothers?|daughters?|grief|friendship|motherhood)\b/, 1], [/\b(heartbreaking|moving|emotional|relationships?|small town|secrets?|forgive\w*|loss)\b/, 1]]],
+  ["Children's", "b", [[/\b(picture book|bedtime|ages [0-9]|read[- ]aloud|young readers|early reader)\b/, 2]]],
+  ["Biography & Memoir", "n", [[/\b(memoir|autobiograph\w*|biograph\w*|life story|true story|his life|her life|my life)\b/, 2], [/\b(growing up|childhood|journey|years as)\b/, 1]]],
+  ["True Crime", "n", [[/\b(true crime|serial killer|murder case|cold case|trial)\b/, 2], [/\b(murder\w*|victims?|investigat\w*|killer)\b/, 1]]],
+  ["History", "n", [[/\b(historian|history of|world war|ancient|empire|dynasty|civil war|revolution|medieval|centuries)\b/, 2], [/\b(history|historical|century|war)\b/, 1]]],
+  ["Self-Help", "n", [[/\b(self-help|personal growth|habits?|mindset|transform your|practical (advice|strategies|steps)|proven (strategies|methods))\b/, 2], [/\b(strategies|productivity|goals?|confidence|achieve|success)\b/, 1]]],
+  ["Business & Money", "n", [[/\b(entrepreneur\w*|startup|leadership|business|investing|marketing|wealth|management|economy)\b/, 2], [/\b(career|company|companies|financial|profit|managers?)\b/, 1]]],
+  ["Science & Nature", "n", [[/\b(scientists?|biology|physics|neuroscience|astronomy|ecosystem|species|evolution|climate|universe|the natural world)\b/, 2], [/\b(science|scientific|nature|brain|research|discover\w*)\b/, 1]]],
+  ["Health & Wellness", "n", [[/\b(mental health|anxiety|depression|therapy|nutrition|healing|trauma|mindfulness|wellness|diet|fitness)\b/, 2], [/\b(health|body|heal|stress|sleep)\b/, 1]]],
+  ["Religion & Spirituality", "n", [[/\b(spiritual\w*|prayer|bible|christian\w*|faith|theology|meditation|buddh\w*)\b/, 2], [/\b(god|soul|sacred)\b/, 1]]],
+  ["Politics & Society", "n", [[/\b(politic\w*|democracy|racism|feminis\w*|government|social justice|inequality|policy|immigration)\b/, 2], [/\b(society|culture|justice|power|rights)\b/, 1]]],
+  ["Cooking & Food", "n", [[/\b(recipes?|cookbook|cooking|baking|kitchen|chef)\b/, 2], [/\b(food|meals?|ingredients?|dishes)\b/, 1]]],
+  ["Travel", "n", [[/\b(travel\w*|around the world|road trip|expedition|backpack\w*)\b/, 2], [/\b(journey|trek|adventures?|destinations?)\b/, 1]]],
+  ["Humor", "b", [[/\b(hilarious|laugh-out-loud|humou?r|comedian|funny|satir\w*)\b/, 2]]],
+  ["Arts & Hobbies", "n", [[/\b(artists?|painting|photograph\w*|gardening|crafts?|knitting|architecture|musician|songwriter)\b/, 2], [/\b(art|music|design)\b/, 1]]],
+];
+const GENERIC_GENRES = ["Fiction", "Nonfiction", "General"];
+
+function inferGenresFromText(title, description, kindHint) {
+  const text = (String(title || "") + " . " + String(description || ""))
+    .replace(/<[^>]*>/g, " ").toLowerCase();
+  if (text.trim().length < 40) return [];
+  const needed = kindHint ? 2 : 3;          // be stricter when we don't know fiction vs nonfiction
+  const scored = [];
+  for (const [genre, kind, cues] of GENRE_CUES) {
+    if (kindHint === "fiction"    && kind === "n") continue;
+    if (kindHint === "nonfiction" && kind === "f") continue;
+    let score = 0;
+    for (const [re, w] of cues) if (re.test(text)) score += w;
+    if (score >= needed) scored.push([genre, score]);
+  }
+  scored.sort((a, b) => b[1] - a[1]);
+  return scored.slice(0, 2).map(x => x[0]);
+}
+
+// Re-clean genres for a stored book: combine raw categories with whatever genres were saved,
+// then (only if that is too generic) look at the title/description for stronger cues.
+function reclassifyGenres(categories, existingGenres, title, description) {
+  const base = normalizeGenres([...(categories || []), ...(existingGenres || [])]);
+  const specific = base.filter(g => !GENERIC_GENRES.includes(g));
+  if (specific.length >= 2 || (!title && !description)) return base;
+
+  const kindHint = base.includes("Fiction") ? "fiction" : base.includes("Nonfiction") ? "nonfiction" : null;
+  const kindFromSpecific = specific.some(g => ["Mystery","Thriller","Romance","Fantasy","Science Fiction","Horror","Historical Fiction","Contemporary Fiction","Young Adult","Classics"].includes(g)) ? "fiction"
+    : specific.some(g => ["Biography & Memoir","True Crime","History","Self-Help","Business & Money","Science & Nature","Health & Wellness","Religion & Spirituality","Politics & Society","Cooking & Food","Travel","Arts & Hobbies"].includes(g)) ? "nonfiction" : null;
+  const inferred = inferGenresFromText(title, description, kindFromSpecific || kindHint)
+    .filter(g => !specific.includes(g));
+  const merged = [...specific, ...inferred].slice(0, 3);
+  return merged.length ? merged : base;
 }
 
 function normalizeGoogleBook(item) {
@@ -1440,7 +1499,7 @@ function normalizeGoogleBook(item) {
     publishedDate: info.publishedDate  || "",
     pageCount:     info.pageCount      || null,
     categories:    info.categories     || [],
-    genres:        normalizeGenres(info.categories || []),
+    genres:        reclassifyGenres(info.categories, [], info.title, info.description),
     coverURL:      cover,
     seriesInfo,
     averageRating: null,
@@ -1629,7 +1688,7 @@ async function saveBookToDb(book) {
       publishedDate: book.publishedDate || "",
       pageCount:     book.pageCount     || null,
       categories:    book.categories    || [],
-      genres:        reclassifyGenres(book.categories, book.genres),
+      genres:        reclassifyGenres(book.categories, book.genres, book.title, book.description),
       seriesInfo:    book.seriesInfo    || null,
       coverURL:      book.coverURL      || null,
       averageRating: book.averageRating || null,
@@ -1664,7 +1723,7 @@ async function addBookToUserCollection(book, flags = {}) {
       title:     book.title   || "",
       author:    Array.isArray(book.authors) ? book.authors.join(", ") : (book.author || ""),
       coverURL:  book.coverURL || null,
-      genres:    reclassifyGenres(book.categories, book.genres),
+      genres:    reclassifyGenres(book.categories, book.genres, book.title, book.description),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     };
 
