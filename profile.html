@@ -178,8 +178,13 @@
       background: #fff;
       border-radius: 12px;
       border: 1px solid var(--border);
-      padding: 1rem;
+      padding: 0.55rem 0.75rem;
       text-align: center;
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
       text-decoration: none;
       color: inherit;
       transition: box-shadow 0.15s;
@@ -188,8 +193,8 @@
 
     .stat-card:hover { box-shadow: 0 3px 10px rgba(45,27,78,0.07); }
 
-    .stat-num   { font-family: 'Playfair Display', serif; font-size: 24px; color: var(--amethyst); display: block; }
-    .stat-label { font-size: 12px; color: var(--terracotta); margin-top: 2px; }
+    .stat-num   { font-family: 'Playfair Display', serif; font-size: 18px; color: var(--amethyst); line-height: 1.2; }
+    .stat-label { font-size: 12px; color: var(--terracotta); }
 
     /* ── Content Sections ── */
     .profile-section {
