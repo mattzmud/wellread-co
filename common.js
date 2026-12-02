@@ -1923,7 +1923,9 @@ function dupeNorm(s) { return titleSortKey(s).replace(/[^a-z0-9]+/g, ""); }
 
 function dupeTitleParts(title) {
   let t = String(title || "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ");
-  t = t.replace(/[,:\-–—]?\s*(?:[a-z0-9']+\s){0,3}edition\b.*$/, " ");
+  // Strip edition labels ("Collector's Edition", "10th Anniversary Edition", ...) but nothing else
+  t = t.replace(/[,:\-–—]?\s*\b(?:(?:collector'?s|collectors|special|anniversary|deluxe|illustrated|limited|signed|exclusive|international|revised|updated|expanded|reissue|tie-?in|movie|tv|netflix|paperback|hardcover|new|first|final|\d+(?:st|nd|rd|th)|us|uk|ya|teen|large print|unabridged|abridged|annotated|enhanced|complete)\s+){1,3}edition\b/g, " ");
+  t = t.replace(/\bedition\b/g, " ");
   const hasSub = /[:–—]| - /.test(t);
   const main   = t.split(/[:–—]| - /)[0];
   return { full: dupeNorm(t), main: dupeNorm(main), hasSub };
