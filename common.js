@@ -1702,8 +1702,21 @@ async function saveBookToDb(book) {
 }
 
 // ─── User Book Actions ───────────────────────────────────────
-async function addBookToUserCollection(book, flags = {}) {
+// Returns true on success, false on error, and null if the user cancelled the
+// "you may already have this book" prompt.  opts.skipDupeCheck bypasses the prompt (scan mode).
+async function addBookToUserCollection(book, flags = {}, opts = {}) {
   if (!_currentUser || !book.bookId) return false;
+
+  if (flags.inLibrary === true && !opts.skipDupeCheck) {
+    try {
+      const all  = await fetchAllUserBooks();
+      const mine = all.find(u => u.id === book.bookId);
+      if (!(mine && mine.inLibrary)) {
+        const matches = findDuplicatesOf(book, all);
+        if (matches.length && !(await dupePromptDialog(book, matches))) return null;
+      }
+    } catch (e) { console.error("Duplicate check error:", e); }
+  }
 
   // Ensure book exists in global DB
   await saveBookToDb(book);
@@ -1859,6 +1872,513 @@ window.dismissNotif         = dismissNotif;
 window.signOut            = signOut;
 
 // ─── Exported API ────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════
+// ─── Duplicate Detection, Review & Merge ─────────────────────
+// ═════════════════════════════════════════════════════════════
+const DUPE_CSS = `
+.dp-overlay{position:fixed;inset:0;background:rgba(45,27,78,.5);z-index:2500;display:flex;align-items:center;justify-content:center;padding:12px;}
+.dp-modal{background:#fff;border-radius:24px;width:min(640px,100%);max-height:90vh;display:flex;flex-direction:column;overflow:hidden;font-family:'Nunito Sans',sans-serif;color:var(--deep-plum,#2D1B4E);}
+.dp-small{width:min(460px,100%);}
+.dp-head{padding:1.1rem 1.4rem .6rem;}
+.dp-head h3{font-family:'Playfair Display',serif;font-size:19px;margin:0 0 4px;}
+.dp-head p{font-size:13px;margin:0;color:var(--terracotta,#8A6F8E);line-height:1.45;}
+.dp-body{overflow-y:auto;padding:.4rem 1.4rem 1rem;flex:1;}
+.dp-foot{padding:.8rem 1.4rem 1.1rem;border-top:1px solid var(--border,#E5DEEA);display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;}
+.dp-btn{font-family:'Nunito Sans',sans-serif;font-size:13px;font-weight:700;padding:9px 16px;border-radius:8px;cursor:pointer;border:1.5px solid var(--border,#E5DEEA);background:#fff;color:var(--deep-plum,#2D1B4E);}
+.dp-primary{background:var(--amethyst,#6B3FA0);border-color:var(--amethyst,#6B3FA0);color:#FAF6EE;}
+.dp-danger{background:#B3261E;border-color:#B3261E;color:#fff;}
+.dp-btn:disabled{opacity:.5;cursor:not-allowed;}
+.dp-group{border:1.5px solid var(--border,#E5DEEA);border-radius:16px;padding:12px;margin-bottom:10px;}
+.dp-covers{display:flex;gap:8px;margin-bottom:8px;}
+.dp-cover{width:52px;height:78px;border-radius:5px;object-fit:cover;background:var(--lavender-mist,#EDE4F7);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:20px;}
+.dp-title{font-family:'Playfair Display',serif;font-size:15px;line-height:1.3;}
+.dp-meta{font-size:12px;color:var(--terracotta,#8A6F8E);margin-top:2px;line-height:1.4;}
+.dp-row-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
+.dp-bookrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border,#E5DEEA);}
+.dp-bookrow:last-child{border-bottom:none;}
+.dp-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;}
+.dp-col{border:1.5px solid var(--border,#E5DEEA);border-radius:14px;padding:10px;font-size:12.5px;line-height:1.5;}
+.dp-col h4{margin:6px 0 2px;font-size:13px;}
+.dp-sess{background:var(--lavender-mist,#EDE4F7);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:12px;}
+.dp-sec{margin:14px 0 4px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--amethyst,#6B3FA0);}
+.dp-opt{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1.5px solid var(--border,#E5DEEA);border-radius:12px;margin:6px 0;cursor:pointer;font-size:13px;}
+.dp-opt input{margin-top:3px;flex-shrink:0;}
+.dp-opt:has(input:checked){border-color:var(--amethyst,#6B3FA0);background:var(--lavender-mist,#EDE4F7);}
+.dp-warn{background:#FDECEA;border:1.5px solid #F5C2BE;color:#7A1C16;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;margin:8px 0;}
+.dp-warn ul{margin:6px 0 0 18px;padding:0;}
+.dp-empty{text-align:center;padding:2rem 1rem;color:var(--terracotta,#8A6F8E);font-size:14px;}
+@media (max-width:600px){.dp-overlay{padding:0;align-items:flex-end;}.dp-modal{border-radius:24px 24px 0 0;max-height:94vh;width:100%;}}
+`;
+
+function injectDupeCSS() {
+  if (document.getElementById("wr-dupe-css")) return;
+  const st = document.createElement("style");
+  st.id = "wr-dupe-css";
+  st.textContent = DUPE_CSS;
+  document.head.appendChild(st);
+}
+
+// ── Matching ─────────────────────────────────────────────────
+function dupeNorm(s) { return titleSortKey(s).replace(/[^a-z0-9]+/g, ""); }
+
+function dupeTitleParts(title) {
+  let t = String(title || "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ");
+  t = t.replace(/[,:\-–—]?\s*(?:[a-z0-9']+\s){0,3}edition\b.*$/, " ");
+  const hasSub = /[:–—]| - /.test(t);
+  const main   = t.split(/[:–—]| - /)[0];
+  return { full: dupeNorm(t), main: dupeNorm(main), hasSub };
+}
+
+function dupeAuthorKey(author) {
+  const first = String(author || "").split(/,|;|&| and /i)[0].trim().toLowerCase();
+  if (!first) return "";
+  const words = first.replace(/\./g, ". ").split(/\s+/).filter(Boolean);
+  const suffixes = new Set(["jr.", "jr", "sr.", "sr", "ii", "iii", "iv", "md", "phd"]);
+  while (words.length > 1 && suffixes.has(words[words.length - 1])) words.pop();
+  const last = words[words.length - 1].replace(/[^a-z]/g, "");
+  const init = words[0].replace(/[^a-z]/g, "").charAt(0);
+  return last ? last + "|" + init : "";
+}
+
+function dupeTitlesMatch(a, b) {
+  return !!a.full && !!b.full && (a.full === b.full ||
+    (!b.hasSub && a.main === b.full) || (!a.hasSub && b.main === a.full));
+}
+
+function dupeIsCandidate(b) {
+  return !!(b.inLibrary || b.onTBR || (b.readingSessions && b.readingSessions.length));
+}
+
+function dupePairIgnored(a, b) {
+  return (a.notDuplicateOf || []).includes(b.id) || (b.notDuplicateOf || []).includes(a.id);
+}
+
+// Returns an array of groups; each group is an array of 2+ user-book docs ({id, ...data})
+function findDuplicateGroups(books) {
+  const items = (books || []).filter(dupeIsCandidate)
+    .map(b => ({ b, t: dupeTitleParts(b.title), a: dupeAuthorKey(b.author) }))
+    .filter(x => x.t.full && x.a);
+  const parent = items.map((_, i) => i);
+  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const buckets = {};
+  items.forEach((x, i) => { (buckets[x.a] = buckets[x.a] || []).push(i); });
+  Object.values(buckets).forEach(idxs => {
+    for (let i = 0; i < idxs.length; i++) for (let j = i + 1; j < idxs.length; j++) {
+      const A = items[idxs[i]], B = items[idxs[j]];
+      if (A.b.id !== B.b.id && dupeTitlesMatch(A.t, B.t) && !dupePairIgnored(A.b, B.b)) {
+        parent[find(idxs[i])] = find(idxs[j]);
+      }
+    }
+  });
+  const comps = {};
+  items.forEach((x, i) => { (comps[find(i)] = comps[find(i)] || []).push(x.b); });
+  return Object.values(comps).filter(g => g.length > 1);
+}
+
+// Library books that look like a different edition of a book about to be added
+function findDuplicatesOf(book, userBooks) {
+  const author = Array.isArray(book.authors) ? book.authors.join(", ") : (book.author || "");
+  const t = dupeTitleParts(book.title), a = dupeAuthorKey(author);
+  if (!t.full || !a) return [];
+  return (userBooks || []).filter(u => u.id !== book.bookId && u.inLibrary &&
+    dupeAuthorKey(u.author) === a && dupeTitlesMatch(t, dupeTitleParts(u.title)) &&
+    !(u.notDuplicateOf || []).includes(book.bookId));
+}
+
+async function fetchAllUserBooks() {
+  const snap = await _db.collection("users").doc(_currentUser.uid).collection("books").get();
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+// ── Small helpers ────────────────────────────────────────────
+function dpDate(d) {
+  if (!d) return "";
+  const x = typeof d === "string" ? new Date(d + "T12:00:00") : new Date(tsMillis(d));
+  return isNaN(x) ? "" : x.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function dpCover(b) {
+  return b.coverURL
+    ? `<img class="dp-cover" src="${escapeHTML(b.coverURL)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;dp-cover&quot;>📖</div>'">`
+    : `<div class="dp-cover">📖</div>`;
+}
+
+function dpAddedLabel(b) {
+  const ms = libraryAddedMillis(b);
+  return ms ? dpDate({ seconds: ms / 1000 }) : "";
+}
+
+function dpSessionLabel(s) {
+  const status = s.dnf ? "DNF" : s.completed ? "Completed" : "In progress";
+  const dates  = [s.startDate && ("Started " + dpDate(s.startDate)), s.endDate && ("Finished " + dpDate(s.endDate))].filter(Boolean).join(" · ");
+  const bits   = [status, dates, s.format === "listened" ? "Audiobook" : "", s.rating ? "★".repeat(s.rating) : ""].filter(Boolean);
+  const rev    = s.review ? `<div style="opacity:.8;margin-top:2px;">“${escapeHTML(String(s.review).slice(0, 110))}${String(s.review).length > 110 ? "…" : ""}”</div>` : "";
+  return `${escapeHTML(bits.join(" · "))}${rev}`;
+}
+
+function dpOverlay() {
+  injectDupeCSS();
+  const ov = document.createElement("div");
+  ov.className = "dp-overlay";
+  document.body.appendChild(ov);
+  document.body.style.overflow = "hidden";
+  return ov;
+}
+
+function dpClose(ov) {
+  ov.remove();
+  if (!document.querySelector(".dp-overlay")) document.body.style.overflow = "";
+}
+
+// ── Prompt when adding another edition ───────────────────────
+function dupePromptDialog(book, matches) {
+  return new Promise(resolve => {
+    const ov = dpOverlay();
+    ov.innerHTML = `
+      <div class="dp-modal dp-small">
+        <div class="dp-head">
+          <h3>You may already have this book</h3>
+          <p>A different version of <strong>${escapeHTML(book.title || "this book")}</strong> is already in your library:</p>
+        </div>
+        <div class="dp-body">
+          ${matches.map(m => `<div class="dp-bookrow">${dpCover(m)}<div>
+            <div class="dp-title">${escapeHTML(m.title || "")}</div>
+            <div class="dp-meta">${escapeHTML(m.author || "")}${m.isbn ? " · ISBN " + escapeHTML(m.isbn) : ""}${dpAddedLabel(m) ? "<br>Added " + dpAddedLabel(m) : ""}</div>
+          </div></div>`).join("")}
+          <p class="dp-meta" style="margin-top:10px;">You can still add this one, and merge the two later from <strong>View duplicates</strong> in your library.</p>
+        </div>
+        <div class="dp-foot">
+          <button class="dp-btn" data-act="cancel">Cancel</button>
+          <button class="dp-btn dp-primary" data-act="add">Add anyway</button>
+        </div>
+      </div>`;
+    const done = v => { dpClose(ov); resolve(v); };
+    ov.addEventListener("click", e => {
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "add") done(true);
+      else if (act === "cancel" || e.target === ov) done(false);
+    });
+  });
+}
+
+// ── Duplicates modal: list → details → merge → confirm ───────
+// opts: { filterGroups(groups)->groups, title, intro, quietIfEmpty, onChange() }
+async function openDuplicatesModal(opts = {}) {
+  if (!_currentUser) return;
+  let books;
+  try { books = await fetchAllUserBooks(); } catch (e) { console.error(e); showToast("Couldn't load your books.", "error"); return; }
+  const compute = () => {
+    let g = findDuplicateGroups(books);
+    return opts.filterGroups ? opts.filterGroups(g) : g;
+  };
+  if (opts.quietIfEmpty && !compute().length) return;
+
+  const ov = dpOverlay();
+  const st = { view: "list", group: null, extras: {}, form: null, changed: false };
+
+  const close = async () => {
+    dpClose(ov);
+    if (st.changed && opts.onChange) { try { await opts.onChange(); } catch (e) { console.error(e); } }
+  };
+
+  const render = () => {
+    if (st.view === "list")    return renderList();
+    if (st.view === "details") return renderDetails();
+    if (st.view === "merge")   return renderMerge();
+    if (st.view === "confirm") return renderConfirm();
+  };
+
+  // ---------- list ----------
+  function renderList() {
+    const groups = compute();
+    ov.innerHTML = `
+      <div class="dp-modal">
+        <div class="dp-head"><h3>${escapeHTML(opts.title || "Possible duplicates")}</h3>
+          <p>${escapeHTML(opts.intro || "These books share a title and author but have different ISBNs. Review any you think are the same book.")}</p></div>
+        <div class="dp-body">
+          ${groups.length ? groups.map((g, i) => `
+            <div class="dp-group">
+              <div class="dp-covers">${g.map(dpCover).join("")}</div>
+              <div class="dp-title">${escapeHTML(g[0].title || "")}</div>
+              <div class="dp-meta">${escapeHTML(g[0].author || "")} · ${g.length} copies</div>
+              <div class="dp-row-actions">
+                <button class="dp-btn dp-primary" data-act="review" data-i="${i}">Review Details</button>
+                <button class="dp-btn" data-act="ignore" data-i="${i}">Not a duplicate</button>
+              </div>
+            </div>`).join("") : `<div class="dp-empty">🎉 No possible duplicates found.</div>`}
+        </div>
+        <div class="dp-foot"><button class="dp-btn" data-act="close">Close</button></div>
+      </div>`;
+    st.listGroups = groups;
+  }
+
+  // ---------- details ----------
+  async function loadExtras(group) {
+    const uid = _currentUser.uid;
+    await Promise.all(group.map(async b => {
+      if (st.extras[b.id]) return;
+      const [g, r] = await Promise.all([
+        _db.collection("books").doc(b.id).get().catch(() => null),
+        _db.collection("books").doc(b.id).collection("reviews").doc(uid).get().catch(() => null)
+      ]);
+      st.extras[b.id] = { global: g && g.exists ? g.data() : {}, review: r && r.exists ? r.data() : null };
+    }));
+  }
+
+  function bookColumn(b) {
+    const x = st.extras[b.id] || { global: {}, review: null };
+    const sessions = b.readingSessions || [];
+    const flags = [b.inLibrary && "In library", b.onTBR && "TBR", b.onWishlist && "Wishlist"].filter(Boolean).join(" · ");
+    return `<div class="dp-col">
+      <div style="display:flex;gap:10px;">${dpCover(b)}<div>
+        <div class="dp-title">${escapeHTML(b.title || "")}</div>
+        <div class="dp-meta">${escapeHTML(b.author || "")}</div></div></div>
+      <div style="margin-top:8px;">
+        <div><strong>ISBN:</strong> ${escapeHTML(b.isbn || x.global.isbn13 || x.global.isbn10 || "—")}</div>
+        <div><strong>Pages:</strong> ${x.global.pageCount || "—"}</div>
+        ${x.global.publisher ? `<div><strong>Publisher:</strong> ${escapeHTML(x.global.publisher)}</div>` : ""}
+        <div><strong>Added to library:</strong> ${dpAddedLabel(b) || "—"}</div>
+        <div><strong>Status:</strong> ${escapeHTML(flags || "—")}</div>
+        <h4>Reading sessions (${sessions.length})</h4>
+        ${sessions.length ? sessions.map(s => `<div class="dp-sess">${dpSessionLabel(s)}</div>`).join("") : `<div class="dp-meta">None</div>`}
+        ${x.review ? `<h4>Public review</h4><div class="dp-sess">${x.review.rating ? "★".repeat(x.review.rating) + " " : ""}${escapeHTML(String(x.review.review || "").slice(0, 160))}</div>` : ""}
+        ${(b.lendingHistory || []).length ? `<h4>Lending history (${b.lendingHistory.length})</h4>` : ""}
+        ${(b.clubReads || []).length ? `<h4>Book club reads (${b.clubReads.length})</h4>` : ""}
+      </div></div>`;
+  }
+
+  async function showDetails(group) {
+    st.group = group;
+    ov.innerHTML = `<div class="dp-modal"><div class="dp-head"><h3>Loading…</h3></div></div>`;
+    await loadExtras(group);
+    st.view = "details";
+    render();
+  }
+
+  function renderDetails() {
+    ov.innerHTML = `
+      <div class="dp-modal">
+        <div class="dp-head"><h3>Review details</h3>
+          <p>Compare the copies side by side. Merge them to keep just one record.</p></div>
+        <div class="dp-body"><div class="dp-cols">${st.group.map(bookColumn).join("")}</div></div>
+        <div class="dp-foot">
+          <button class="dp-btn" data-act="back">← Back</button>
+          <button class="dp-btn" data-act="ignoreGroup">Not a duplicate</button>
+          <button class="dp-btn dp-primary" data-act="toMerge">Merge…</button>
+        </div>
+      </div>`;
+  }
+
+  // ---------- merge form ----------
+  function defaultKeepId(group) {
+    const score = b => (b.coverURL ? 4 : 0) + (b.readingSessions || []).length + (b.inLibrary ? 1 : 0);
+    return [...group].sort((a, b) => score(b) - score(a))[0].id;
+  }
+
+  function renderMerge() {
+    const g = st.group;
+    const f = st.form || (st.form = { keep: defaultKeepId(g) });
+    const sessList = [];
+    g.forEach(b => (b.readingSessions || []).forEach((s, i) => sessList.push({ b, s, i })));
+    sessList.sort((a, b) => String(b.s.endDate || b.s.startDate || "").localeCompare(String(a.s.endDate || a.s.startDate || "")));
+    const lend = [], clubs = [];
+    g.forEach(b => {
+      (b.lendingHistory || []).forEach((l, i) => lend.push({ b, l, i }));
+      (b.clubReads || []).forEach((c, i) => clubs.push({ b, c, i }));
+    });
+    const titles  = [...new Set(g.map(b => b.title || "").filter(Boolean))];
+    const authors = [...new Set(g.map(b => b.author || "").filter(Boolean))];
+    const revBooks = g.filter(b => st.extras[b.id]?.review);
+    const edLabel = b => `${b.isbn ? "ISBN " + escapeHTML(b.isbn) : "No ISBN"}${dpAddedLabel(b) ? " · added " + dpAddedLabel(b) : ""}`;
+
+    ov.innerHTML = `
+      <div class="dp-modal">
+        <div class="dp-head"><h3>Merge copies</h3>
+          <p>Choose what to keep. Anything you leave unchecked is deleted when you merge.</p></div>
+        <div class="dp-body" id="dpMergeForm">
+          <div class="dp-sec">Which version stays in your library?</div>
+          <p class="dp-meta">Its cover and ISBN become the record you keep.</p>
+          ${g.map(b => `<label class="dp-opt"><input type="radio" name="keep" value="${escapeHTML(b.id)}" ${f.keep === b.id ? "checked" : ""}>
+            ${dpCover(b)}<div><div class="dp-title">${escapeHTML(b.title || "")}</div><div class="dp-meta">${escapeHTML(b.author || "")}<br>${edLabel(b)}</div></div></label>`).join("")}
+
+          ${titles.length > 1 ? `<div class="dp-sec">Title</div>${titles.map((t, i) => `<label class="dp-opt"><input type="radio" name="title" value="${i}" ${i === 0 ? "checked" : ""}>${escapeHTML(t)}</label>`).join("")}` : ""}
+          ${authors.length > 1 ? `<div class="dp-sec">Author</div>${authors.map((t, i) => `<label class="dp-opt"><input type="radio" name="author" value="${i}" ${i === 0 ? "checked" : ""}>${escapeHTML(t)}</label>`).join("")}` : ""}
+
+          <div class="dp-sec">Reading sessions to keep</div>
+          ${sessList.length ? sessList.map(({ b, s, i }) => `<label class="dp-opt"><input type="checkbox" data-sess="${escapeHTML(b.id)}|${i}" checked>
+            <div>${dpSessionLabel(s)}<div class="dp-meta">From ISBN ${escapeHTML(b.isbn || "—")}</div></div></label>`).join("") : `<p class="dp-meta">No reading sessions on either copy.</p>`}
+
+          ${revBooks.length ? `<div class="dp-sec">Public review — keep one</div>
+            ${revBooks.map((b, i) => { const r = st.extras[b.id].review; return `<label class="dp-opt"><input type="radio" name="review" value="${escapeHTML(b.id)}" ${i === 0 ? "checked" : ""}>
+              <div>${r.rating ? "★".repeat(r.rating) + " " : ""}${escapeHTML(String(r.review || "(rating only)").slice(0, 160))}<div class="dp-meta">From ISBN ${escapeHTML(b.isbn || "—")}</div></div></label>`; }).join("")}
+            <label class="dp-opt"><input type="radio" name="review" value="none">Don't keep a public review</label>` : ""}
+
+          ${lend.length ? `<div class="dp-sec">Lending history to keep</div>${lend.map(({ b, l, i }) => `<label class="dp-opt"><input type="checkbox" data-lend="${escapeHTML(b.id)}|${i}" checked>
+            <div>Lent to ${escapeHTML(l.borrowerName || "someone")}${l.lentDate ? " · " + escapeHTML(dpDate(l.lentDate)) : ""}</div></label>`).join("")}` : ""}
+          ${clubs.length ? `<div class="dp-sec">Book club reads to keep</div>${clubs.map(({ b, c, i }) => `<label class="dp-opt"><input type="checkbox" data-club="${escapeHTML(b.id)}|${i}" checked>
+            <div>${escapeHTML(c.clubName || c.name || "Book club read")}</div></label>`).join("")}` : ""}
+
+          <p class="dp-meta" style="margin-top:12px;">Library, TBR and wishlist status are combined automatically.</p>
+        </div>
+        <div class="dp-foot">
+          <button class="dp-btn" data-act="toDetails">← Back</button>
+          <button class="dp-btn dp-primary" data-act="toConfirm">Continue</button>
+        </div>
+      </div>`;
+  }
+
+  function readForm() {
+    const g = st.group, root = ov.querySelector("#dpMergeForm");
+    const val = n => root.querySelector(`input[name="${n}"]:checked`)?.value;
+    const keepId = val("keep");
+    const pick = (attr) => [...root.querySelectorAll(`input[${attr}]`)].map(el => ({ chk: el.checked, key: el.getAttribute(attr) }));
+    const byRef = (list, field) => list.map(({ chk, key }) => {
+      const [id, i] = key.split("|");
+      const b = g.find(x => x.id === id);
+      return { chk, b, i: +i, item: (b[field] || [])[+i] };
+    });
+    const titles  = [...new Set(g.map(b => b.title || "").filter(Boolean))];
+    const authors = [...new Set(g.map(b => b.author || "").filter(Boolean))];
+    const keepBook = g.find(b => b.id === keepId);
+    return {
+      keepId, keepBook,
+      title:  titles.length  > 1 ? titles[+val("title")]   : (titles[0]  || keepBook.title  || ""),
+      author: authors.length > 1 ? authors[+val("author")] : (authors[0] || keepBook.author || ""),
+      sessions: byRef(pick("data-sess"), "readingSessions"),
+      lending:  byRef(pick("data-lend"), "lendingHistory"),
+      clubs:    byRef(pick("data-club"), "clubReads"),
+      reviewFrom: root.querySelector('input[name="review"]') ? val("review") : null
+    };
+  }
+
+  function renderConfirm() {
+    const g = st.group, f = st.read;
+    const gone   = g.filter(b => b.id !== f.keepId);
+    const dropS  = f.sessions.filter(x => !x.chk);
+    const dropL  = f.lending.filter(x => !x.chk).length;
+    const dropC  = f.clubs.filter(x => !x.chk).length;
+    const items = [
+      ...gone.map(b => `The copy with ISBN ${escapeHTML(b.isbn || "—")} (its record is removed from your account)`),
+      ...(dropS.length ? [`${dropS.length} reading session${dropS.length === 1 ? "" : "s"} you unchecked`] : []),
+      ...(dropL ? [`${dropL} lending record${dropL === 1 ? "" : "s"}`] : []),
+      ...(dropC ? [`${dropC} book club read${dropC === 1 ? "" : "s"}`] : []),
+      ...(g.some(b => st.extras[b.id]?.review) ? [
+        f.reviewFrom === "none" ? "All public reviews on these copies" : "Public reviews you didn't choose"] : [])
+    ];
+    ov.innerHTML = `
+      <div class="dp-modal dp-small">
+        <div class="dp-head"><h3>Confirm merge</h3>
+          <p>You're keeping <strong>${escapeHTML(f.title)}</strong> (ISBN ${escapeHTML(f.keepBook.isbn || "—")}).</p></div>
+        <div class="dp-body">
+          <div class="dp-warn"><strong>This will permanently delete:</strong>
+            <ul>${items.map(i => `<li>${i}</li>`).join("")}</ul>
+            <div style="margin-top:8px;"><strong>This can't be undone.</strong></div></div>
+        </div>
+        <div class="dp-foot">
+          <button class="dp-btn" data-act="toMerge">← Back</button>
+          <button class="dp-btn dp-danger" data-act="doMerge" id="dpDoMerge">Merge &amp; delete</button>
+        </div>
+      </div>`;
+  }
+
+  // ---------- actions ----------
+  async function ignoreGroup(group) {
+    const batch = _db.batch();
+    const col = _db.collection("users").doc(_currentUser.uid).collection("books");
+    group.forEach(b => batch.set(col.doc(b.id),
+      { notDuplicateOf: firebase.firestore.FieldValue.arrayUnion(...group.filter(o => o.id !== b.id).map(o => o.id)) }, { merge: true }));
+    await batch.commit();
+    group.forEach(b => { b.notDuplicateOf = [...(b.notDuplicateOf || []), ...group.filter(o => o.id !== b.id).map(o => o.id)]; });
+    st.changed = true;
+    showToast("Okay — won't flag these again.", "success");
+  }
+
+  async function doMerge() {
+    const btn = ov.querySelector("#dpDoMerge");
+    if (btn) { btn.disabled = true; btn.textContent = "Merging…"; }
+    try {
+      const f = st.read, g = st.group, uid = _currentUser.uid;
+      const col  = _db.collection("users").doc(uid).collection("books");
+      const keep = f.keepBook, others = g.filter(b => b.id !== keep.id);
+
+      const sessions = f.sessions.filter(x => x.chk).map(x => x.item)
+        .sort((a, b) => String(b.endDate || b.startDate || "").localeCompare(String(a.endDate || a.startDate || "")));
+      const lending = f.lending.filter(x => x.chk).map(x => x.item);
+      const clubs   = f.clubs.filter(x => x.chk).map(x => x.item);
+      const libMs   = g.filter(b => b.inLibrary).map(libraryAddedMillis).filter(Boolean);
+      const genres  = [...new Set(g.flatMap(b => b.genres || []))].slice(0, 3);
+
+      const anyLib = g.some(b => b.inLibrary);
+      const merged = {
+        bookId: keep.id, isbn: keep.isbn || null, coverURL: keep.coverURL || null,
+        title: f.title, author: f.author, genres,
+        readingSessions: sessions, lendingHistory: lending, clubReads: clubs,
+        inLibrary: anyLib,
+        onTBR: g.some(b => b.onTBR),
+        onWishlist: g.some(b => b.onWishlist),
+        onReadList: sessions.length > 0 || g.some(b => b.onReadList),
+        tbrNeedsAcquisition: g.some(b => b.onTBR) && !anyLib,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      if (libMs.length) merged.libraryAddedMs = Math.min(...libMs);
+
+      const batch = _db.batch();
+      batch.set(col.doc(keep.id), merged, { merge: true });
+      others.forEach(b => batch.delete(col.doc(b.id)));
+
+      // TBR order: swap removed ids for the kept id
+      const userRef = _db.collection("users").doc(uid);
+      const usnap = await userRef.get();
+      const order = usnap.exists ? (usnap.data().tbrOrder || []) : [];
+      if (order.some(id => others.some(o => o.id === id))) {
+        const gone = new Set(others.map(o => o.id));
+        const next = [];
+        order.forEach(id => { const v = gone.has(id) ? keep.id : id; if (!next.includes(v)) next.push(v); });
+        batch.set(userRef, { tbrOrder: next }, { merge: true });
+      }
+
+      // Public review: only the chosen one survives, attached to the kept book
+      const revCol = id => _db.collection("books").doc(id).collection("reviews").doc(uid);
+      const chosen = f.reviewFrom && f.reviewFrom !== "none" ? f.reviewFrom : null;
+      g.forEach(b => {
+        if (!st.extras[b.id]?.review) return;
+        if (b.id === keep.id) { if (!chosen) batch.delete(revCol(b.id)); }
+        else batch.delete(revCol(b.id));
+      });
+      if (chosen && chosen !== keep.id) {
+        batch.set(revCol(keep.id), { ...st.extras[chosen].review, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      }
+
+      await batch.commit();
+      st.changed = true;
+      showToast("Merged into one copy. 📚", "success");
+      st.view = "list"; st.group = null; st.form = null; st.read = null;
+      books = await fetchAllUserBooks();
+      render();
+    } catch (e) {
+      console.error("Merge error:", e);
+      showToast("Merge failed — nothing was changed.", "error");
+      st.view = "merge"; render();
+    }
+  }
+
+  ov.addEventListener("click", async e => {
+    const el = e.target.closest("[data-act]");
+    if (!el) { if (e.target === ov) close(); return; }
+    const act = el.dataset.act;
+    if (act === "close") return close();
+    if (act === "review") return showDetails(st.listGroups[+el.dataset.i]);
+    if (act === "ignore") { await ignoreGroup(st.listGroups[+el.dataset.i]); return render(); }
+    if (act === "back" || act === "toDetails") { st.view = act === "back" ? "list" : "details"; return render(); }
+    if (act === "ignoreGroup") { await ignoreGroup(st.group); st.view = "list"; return render(); }
+    if (act === "toMerge") { st.view = "merge"; return render(); }
+    if (act === "toConfirm") { st.read = readForm(); st.form = { keep: st.read.keepId }; st.view = "confirm"; return render(); }
+    if (act === "doMerge") return doMerge();
+  });
+
+  render();
+}
+
 // ─── Badge System ─────────────────────────────────────────────
 
 const BADGE_DEFS = {
@@ -2229,6 +2749,10 @@ window.WR = {
   titleSortKey,
   authorSortKey,
   libraryAddedMillis,
+  findDuplicateGroups,
+  findDuplicatesOf,
+  openDuplicatesModal,
+  dupePromptDialog,
 
   // Notifications
   createNotification,
