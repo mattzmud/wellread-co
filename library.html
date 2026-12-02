@@ -979,7 +979,7 @@
         </div>
 
         <div id="readContent">
-          ${calendarView ? buildCalendar(books) : `<div id="readListBooks">${buildReadListBooks(applySearchFilter(applyGenreFilter(books)))}</div>`}
+          ${calendarView ? buildCalendar(books) : `<div id="readListBooks">${buildReadListBooks(sortReadBooks(applySearchFilter(applyGenreFilter(books)), "dateCompleted-desc"))}</div>`}
         </div>`;
     }
 
@@ -1108,16 +1108,33 @@
       });
       if (activeFilter === "completed")  books = books.filter(b => b.readingSessions?.[0]?.completed);
       if (activeFilter === "dnf")        books = books.filter(b => b.readingSessions?.[0]?.dnf);
-      books = applySearchFilter(applyGenreFilter(books));
-      books.sort((a, b) => {
+      books = sortReadBooks(applySearchFilter(applyGenreFilter(books)), val);
+      const area = document.getElementById("readListBooks");
+      if (area) area.innerHTML = buildReadListBooks(books);
+    }
+
+    // Most recent activity date across all of a book's sessions (finish date, else start date)
+    function latestReadDate(b) {
+      let best = "";
+      (b.readingSessions || []).forEach(s => {
+        const d = s.endDate || s.startDate || "";
+        if (d > best) best = d;
+      });
+      return best;
+    }
+
+    function sortReadBooks(books, val) {
+      const [field, dir] = val.split("-");
+      return [...books].sort((a, b) => {
         const sa = a.readingSessions?.[0] || {}, sb = b.readingSessions?.[0] || {};
-        if (field === "dateCompleted") { const av = sa.endDate||"", bv = sb.endDate||""; return dir === "desc" ? bv.localeCompare(av) : av.localeCompare(bv); }
+        if (field === "dateCompleted") {
+          const av = latestReadDate(a), bv = latestReadDate(b);
+          return dir === "desc" ? bv.localeCompare(av) : av.localeCompare(bv);
+        }
         if (field === "rating") return dir === "desc" ? (sb.rating||0)-(sa.rating||0) : (sa.rating||0)-(sb.rating||0);
         if (field === "title")  { return WR.titleSortKey(a.title).localeCompare(WR.titleSortKey(b.title)); }
         return 0;
       });
-      const area = document.getElementById("readListBooks");
-      if (area) area.innerHTML = buildReadListBooks(books);
     }
 
     function buildReadListBooks(books) {
@@ -1504,7 +1521,7 @@
     // ════════════════════════════════════════════════════════
     // ── WISHLIST TAB ─────────────────────────────────────────
     // ════════════════════════════════════════════════════════
-    let wishlistSort = localStorage.getItem("wr-wishlist-sort") || "added-desc";
+    let wishlistSort = "added-desc";   // always opens on Recently Added
     let wishlistView = localStorage.getItem("wr-wishlist-view") || "list";
 
     function renderWishlist() {
@@ -1567,7 +1584,6 @@
 
     function setWishlistSort(val) {
       wishlistSort = val;
-      localStorage.setItem("wr-wishlist-sort", val);
       const books = allBooks.filter(b => b.onWishlist);
       document.getElementById("wishlistBooks").innerHTML = buildWishlistBooks(books);
     }
@@ -1595,9 +1611,8 @@
         if (wishlistSort === "title-asc")  return WR.titleSortKey(a.title).localeCompare(WR.titleSortKey(b.title));
         if (wishlistSort === "author-asc") return WR.authorSortKey(a.author).localeCompare(WR.authorSortKey(b.author));
         // added-desc (default): newest first
-        const tA = a.addedAt?.seconds || 0;
-        const tB = b.addedAt?.seconds || 0;
-        return tB - tA;
+        const wMs = x => x.wishlistAddedMs || (x.addedAt?.seconds || 0) * 1000;
+        return wMs(b) - wMs(a);
       });
 
       if (wishlistView === "grid") {
