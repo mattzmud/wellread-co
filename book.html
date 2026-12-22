@@ -532,6 +532,51 @@
   </div>
 
   <!-- ── Reading Details Modal ── -->
+  <!-- ── Edit Manual Book Modal ── -->
+  <style>
+    #editBookModal .ed-f { margin-bottom:12px; }
+    #editBookModal label { display:block; font-size:12px; font-weight:600; margin-bottom:4px; color:var(--deep-plum); }
+    #editBookModal input[type=text], #editBookModal input[type=number], #editBookModal textarea { width:100%; padding:10px 12px; border:1.5px solid var(--border); border-radius:8px; background:#fff; font-family:'Nunito Sans',sans-serif; font-size:16px; color:var(--deep-plum); box-sizing:border-box; }
+    #editBookModal textarea { min-height:100px; resize:vertical; }
+    #editBookModal .ed-row { display:flex; gap:10px; }
+    #editBookModal .ed-row .ed-f { flex:1; min-width:0; }
+    #editBookModal .ed-chip { padding:5px 10px; border-radius:99px; border:1.5px solid var(--border); background:#fff; font-size:12px; cursor:pointer; color:var(--deep-plum); font-family:'Nunito Sans',sans-serif; }
+    #editBookModal .ed-chip.on { background:var(--amethyst); border-color:var(--amethyst); color:#FAF6EE; }
+    #editBookModal .ed-sm { padding:8px 14px; border-radius:8px; border:1.5px solid var(--amethyst); background:transparent; color:var(--amethyst); font-size:13px; font-weight:600; cursor:pointer; font-family:'Nunito Sans',sans-serif; }
+  </style>
+  <div class="modal-overlay" id="editBookModal" onclick="if(event.target===this)closeEditBook()" style="display:none;position:fixed;inset:0;background:rgba(45,27,78,0.45);z-index:500;align-items:center;justify-content:center;padding:1.25rem;">
+    <div style="background:var(--aged-paper);border-radius:20px;padding:1.75rem;width:100%;max-width:480px;max-height:90vh;overflow-y:auto;box-shadow:0 8px 40px rgba(45,27,78,0.25);">
+      <h2 style="font-family:'Playfair Display',serif;font-size:20px;color:var(--deep-plum);margin-bottom:1rem;">✏️ Edit Book Details</h2>
+      <div id="edErr" style="color:#B3261E;font-size:13px;margin-bottom:8px;display:none;"></div>
+      <div class="ed-f"><label>Title *</label><input type="text" id="edTitle" maxlength="300"></div>
+      <div class="ed-f"><label>Author(s) * <span style="font-weight:400;color:var(--terracotta)">(comma-separated)</span></label><input type="text" id="edAuthor" maxlength="300"></div>
+      <div class="ed-f"><label>Cover image</label>
+        <div style="display:flex;gap:14px;align-items:center;">
+          <div id="edCoverPrev" style="width:68px;height:98px;border-radius:6px;background:linear-gradient(135deg,var(--amethyst),#4A2D7A);display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden;flex-shrink:0;">📖</div>
+          <div>
+            <button type="button" class="ed-sm" onclick="document.getElementById('edCoverFile').click()">Choose image</button>
+            <button type="button" class="ed-sm" id="edCoverRemove" style="margin-left:6px" onclick="edRemoveCover()">Remove</button>
+            <input type="file" id="edCoverFile" accept="image/*" style="display:none" onchange="edOnCover(this)">
+          </div>
+        </div>
+      </div>
+      <div class="ed-row">
+        <div class="ed-f"><label>Page count</label><input type="number" id="edPages" min="1" inputmode="numeric"></div>
+        <div class="ed-f"><label>Release year</label><input type="number" id="edYear" min="1" max="2100" inputmode="numeric"></div>
+      </div>
+      <div class="ed-row">
+        <div class="ed-f"><label>ISBN</label><input type="text" id="edIsbn" maxlength="20"></div>
+        <div class="ed-f"><label>Publisher</label><input type="text" id="edPublisher" maxlength="200"></div>
+      </div>
+      <div class="ed-f"><label>Genres <span style="font-weight:400;color:var(--terracotta)">(up to 3)</span></label><div id="edGenres" style="display:flex;flex-wrap:wrap;gap:6px;"></div></div>
+      <div class="ed-f"><label>Synopsis</label><textarea id="edSynopsis" maxlength="5000"></textarea></div>
+      <div style="display:flex;gap:10px;margin-top:1rem;">
+        <button type="button" onclick="closeEditBook()" style="flex:1;padding:12px;border-radius:10px;border:1.5px solid var(--border);background:transparent;color:var(--deep-plum);font-size:15px;font-weight:600;cursor:pointer;font-family:'Nunito Sans',sans-serif;">Cancel</button>
+        <button type="button" id="edSaveBtn" onclick="saveEditBook()" style="flex:1;padding:12px;border-radius:10px;border:none;background:var(--amethyst);color:#FAF6EE;font-size:15px;font-weight:600;cursor:pointer;font-family:'Nunito Sans',sans-serif;">Save</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="readModal" onclick="if(event.target===this)closeReadModal()" style="display:none;position:fixed;inset:0;background:rgba(45,27,78,0.45);z-index:500;align-items:center;justify-content:center;padding:1.25rem;">
     <div style="background:var(--aged-paper);border-radius:20px;padding:1.75rem;width:100%;max-width:480px;max-height:90vh;overflow-y:auto;box-shadow:0 8px 40px rgba(45,27,78,0.25);">
       <div style="width:40px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 1.25rem;"></div>
@@ -673,7 +718,12 @@
     });
 
     // ── Data Loaders ──────────────────────────────────────────
+    function isManualBook() {
+      return !!(book && (book.manual || String(book.bookId || book.id || "").startsWith("manual_")));
+    }
+
     async function fetchFromAPI(bookId) {
+      if (String(bookId).startsWith("manual_")) return null;
       try {
         let result = null;
         if (bookId.length === 13 && /^\d+$/.test(bookId)) {
@@ -908,8 +958,141 @@
         }
       }
 
+      if (isManualBook()) {   // nothing online to refresh from; owner can edit instead
+        const me = WR.getCurrentUser();
+        return html + (me && book.addedByUid === me.uid
+          ? `<button class="action-btn btn-refresh" onclick="openEditBook()" style="color:var(--amethyst);border-color:var(--amethyst)">✏️ Edit Details</button>` : "");
+      }
       return html + `<button class="action-btn btn-refresh" onclick="refreshBookData()" id="refreshBtn" title="Pull fresh metadata from Google Books / Open Library">🔄 Refresh Book Data</button>`;
     }
+
+    // ── Edit manually-added book ──────────────────────────────
+    let edCover = null, edGenres = [];
+
+    function edRenderGenres() {
+      const box = document.getElementById("edGenres");
+      const list = (WR.GENRE_LIST || []).filter(g => !["Fiction","Nonfiction","General"].includes(g));
+      box.innerHTML = list.map(g => `<button type="button" class="ed-chip${edGenres.includes(g) ? " on" : ""}" data-g="${WR.escapeHTML(g)}">${WR.escapeHTML(g)}</button>`).join("");
+      box.querySelectorAll(".ed-chip").forEach(b => b.onclick = () => {
+        const g = b.dataset.g, i = edGenres.indexOf(g);
+        if (i >= 0) edGenres.splice(i, 1);
+        else if (edGenres.length < 3) edGenres.push(g);
+        else { WR.showToast("Pick up to 3 genres.", "error"); return; }
+        edRenderGenres();
+      });
+    }
+
+    function edSetCoverPreview() {
+      document.getElementById("edCoverPrev").innerHTML = edCover ? `<img src="${WR.escapeHTML(edCover)}" alt="Cover" style="width:100%;height:100%;object-fit:cover;">` : "📖";
+      document.getElementById("edCoverRemove").style.display = edCover ? "inline-block" : "none";
+    }
+
+    function openEditBook() {
+      if (!isManualBook()) return;
+      document.getElementById("edTitle").value     = book.title || "";
+      document.getElementById("edAuthor").value    = Array.isArray(book.authors) ? book.authors.join(", ") : (book.author || "");
+      document.getElementById("edPages").value     = book.pageCount || "";
+      document.getElementById("edYear").value      = book.publishedDate ? String(book.publishedDate).substring(0, 4) : "";
+      document.getElementById("edIsbn").value      = book.isbn13 || book.isbn10 || "";
+      document.getElementById("edPublisher").value = book.publisher || "";
+      document.getElementById("edSynopsis").value  = book.description || "";
+      document.getElementById("edCoverFile").value = "";
+      document.getElementById("edErr").style.display = "none";
+      edCover  = book.coverURL || null;
+      edGenres = (book.genres || []).filter(g => (WR.GENRE_LIST || []).includes(g)).slice(0, 3);
+      edRenderGenres(); edSetCoverPreview();
+      document.getElementById("editBookModal").style.display = "flex";
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeEditBook() {
+      document.getElementById("editBookModal").style.display = "none";
+      document.body.style.overflow = "";
+    }
+
+    function edRemoveCover() { edCover = null; document.getElementById("edCoverFile").value = ""; edSetCoverPreview(); }
+
+    function edOnCover(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { WR.showToast("Please choose an image file.", "error"); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          edCover = c.toDataURL("image/jpeg", 0.85);
+          edSetCoverPreview();
+        };
+        img.onerror = () => WR.showToast("Couldn't read that image.", "error");
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function saveEditBook() {
+      const err = document.getElementById("edErr");
+      const fail = m => { err.textContent = m; err.style.display = "block"; };
+      const title   = document.getElementById("edTitle").value.trim();
+      const authors = document.getElementById("edAuthor").value.split(",").map(a => a.trim()).filter(Boolean);
+      if (!title)          return fail("Please enter a title.");
+      if (!authors.length) return fail("Please enter an author.");
+
+      const pagesRaw = document.getElementById("edPages").value.trim();
+      const pages = pagesRaw ? Math.round(parseFloat(pagesRaw)) : null;
+      if (pagesRaw && !(pages > 0)) return fail("Page count must be a positive number.");
+      const yearRaw = document.getElementById("edYear").value.trim();
+      if (yearRaw && !/^\d{4}$/.test(yearRaw)) return fail("Release year should be four digits, like 2026.");
+      const isbnRaw = document.getElementById("edIsbn").value.replace(/[\s-]/g, "").toUpperCase();
+      let isbn13 = null, isbn10 = null;
+      if (isbnRaw) {
+        if (/^\d{13}$/.test(isbnRaw)) isbn13 = isbnRaw;
+        else if (/^\d{9}[\dX]$/.test(isbnRaw)) isbn10 = isbnRaw;
+        else return fail("ISBN should be 10 or 13 digits.");
+      }
+
+      const description = document.getElementById("edSynopsis").value.trim();
+      const genres = WR.reclassifyGenres([], edGenres.slice(), title, description);
+      const fields = {
+        title, authors, isbn13, isbn10,
+        pageCount: pages, publishedDate: yearRaw || "",
+        publisher: document.getElementById("edPublisher").value.trim(),
+        description, genres, coverURL: edCover || null
+      };
+
+      const btn = document.getElementById("edSaveBtn");
+      btn.disabled = true; btn.textContent = "Saving...";
+      try {
+        const db = WR.getDb(), uid = WR.getCurrentUser().uid, id = book.bookId || book.id;
+        await db.collection("books").doc(id).set(fields, { merge: true });
+        // Keep the user's own copy in step (it stores title/author/cover/genres/isbn)
+        if (userBook) {
+          const mine = { title, author: authors.join(", "), isbn: isbn13 || isbn10 || null, coverURL: edCover || null, genres };
+          await db.collection("users").doc(uid).collection("books").doc(id).set(mine, { merge: true });
+          Object.assign(userBook, mine);
+        }
+        book = { ...book, ...fields };
+        document.title = `${book.title} — WellRead Co.`;
+        closeEditBook();
+        renderPage();
+        WR.initStarPicker("myStarPicker");
+        renderLendingSection();
+        WR.showToast("Book details updated ✓", "success");
+      } catch (e) {
+        console.error("Edit save error:", e);
+        fail("Couldn't save changes. Please try again.");
+      } finally {
+        btn.disabled = false; btn.textContent = "Save";
+      }
+    }
+    window.openEditBook = openEditBook; window.closeEditBook = closeEditBook;
+    window.saveEditBook = saveEditBook; window.edOnCover = edOnCover; window.edRemoveCover = edRemoveCover;
 
     async function refreshBookData() {
       const btn    = document.getElementById("refreshBtn");
