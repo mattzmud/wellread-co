@@ -851,7 +851,7 @@
           reject(new Error(`Failed: ${src}`));
         };
 
-        if (proxy) {
+        if (proxy && !/^data:/i.test(src)) {   // uploaded (manual) covers are data URLs: same-origin, no proxy needed
           console.log("Proxying:", src);
           fetch(WORKER_URL, {
             method: "POST",
