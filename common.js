@@ -1694,7 +1694,8 @@ async function saveBookToDb(book) {
       averageRating: book.averageRating || null,
       ratingsCount:  book.ratingsCount  || 0,
       addedAt:       firebase.firestore.FieldValue.serverTimestamp(),
-      addedByUid:    _currentUser?.uid || null
+      addedByUid:    _currentUser?.uid || null,
+      ...(book.manual ? { manual: true } : {})
     }, { merge: true });
   } catch (e) {
     console.error("Error saving book to DB:", e);
