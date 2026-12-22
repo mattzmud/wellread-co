@@ -405,6 +405,34 @@
       100% { background-position: -200% 0; }
     }
 
+    /* ── Manual Entry ── */
+    .manual-link-btn { display:inline-block; margin-top:1.25rem; padding:11px 22px; border-radius:10px; border:none; background:var(--amethyst); color:#FAF6EE; font-family:'Nunito Sans',sans-serif; font-size:14px; font-weight:600; cursor:pointer; }
+    .manual-link-btn:hover { opacity:.85; }
+    .manual-footer { text-align:center; margin:2rem 0 .5rem; padding:1.25rem 1rem; border-top:1px dashed var(--border); font-size:14px; color:var(--terracotta); }
+    .manual-footer a { color:var(--amethyst); font-weight:600; text-decoration:underline; cursor:pointer; }
+    .manual-modal { width:min(480px,94vw); }
+    .mf-title { font-family:'Playfair Display',serif; font-size:20px; margin-bottom:4px; color:var(--deep-plum); }
+    .mf-sub { font-size:13px; color:var(--terracotta); margin-bottom:1rem; }
+    .mf-field { margin-bottom:12px; }
+    .mf-field label { display:block; font-size:12px; font-weight:600; margin-bottom:4px; color:var(--deep-plum); }
+    .mf-field input[type=text], .mf-field input[type=number], .mf-field textarea { width:100%; padding:10px 12px; border:1.5px solid var(--border); border-radius:8px; background:#fff; font-family:'Nunito Sans',sans-serif; font-size:16px; color:var(--deep-plum); }
+    .mf-field textarea { min-height:90px; resize:vertical; }
+    .mf-field input:focus, .mf-field textarea:focus { outline:none; border-color:var(--amethyst); }
+    .mf-row { display:flex; gap:10px; }
+    .mf-row .mf-field { flex:1; min-width:0; }
+    .mf-cover-row { display:flex; gap:14px; align-items:center; }
+    .mf-cover-prev { width:68px; height:98px; border-radius:6px; background:linear-gradient(135deg,var(--amethyst),#4A2D7A); display:flex; align-items:center; justify-content:center; font-size:24px; overflow:hidden; flex-shrink:0; }
+    .mf-cover-prev img { width:100%; height:100%; object-fit:cover; }
+    .mf-btn-sm { padding:8px 14px; border-radius:8px; border:1.5px solid var(--amethyst); background:transparent; color:var(--amethyst); font-size:13px; font-weight:600; cursor:pointer; font-family:'Nunito Sans',sans-serif; }
+    .mf-genres { display:flex; flex-wrap:wrap; gap:6px; }
+    .mf-chip { padding:5px 10px; border-radius:99px; border:1.5px solid var(--border); background:#fff; font-size:12px; cursor:pointer; color:var(--deep-plum); font-family:'Nunito Sans',sans-serif; }
+    .mf-chip.on { background:var(--amethyst); border-color:var(--amethyst); color:#FAF6EE; }
+    .mf-err { color:#B3261E; font-size:13px; margin-bottom:8px; display:none; }
+    .mf-actions { display:flex; gap:10px; margin-top:1rem; }
+    .mf-actions button { flex:1; padding:12px; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; font-family:'Nunito Sans',sans-serif; }
+    .mf-cancel { background:transparent; border:1.5px solid var(--border); color:var(--deep-plum); }
+    .mf-save { background:var(--amethyst); border:none; color:#FAF6EE; }
+
     /* ── Add to Collection Modal ── */
     .modal-overlay {
       display: none;
@@ -735,6 +763,42 @@
       </div>
     </div>
 
+  </div>
+
+  <!-- ── Manual Entry Modal ── -->
+  <div class="modal-overlay" id="manualModal" onclick="if(event.target===this)closeManualModal()">
+    <div class="modal manual-modal">
+      <p class="mf-title">Manually enter a book</p>
+      <p class="mf-sub">Fill in what you know. Only title and author are required.</p>
+      <div class="mf-err" id="mfErr"></div>
+      <div class="mf-field"><label for="mfTitle">Title *</label><input type="text" id="mfTitle" maxlength="300" autocomplete="off"></div>
+      <div class="mf-field"><label for="mfAuthor">Author(s) *</label><input type="text" id="mfAuthor" maxlength="300" placeholder="Separate multiple authors with commas" autocomplete="off"></div>
+      <div class="mf-field">
+        <label>Cover image</label>
+        <div class="mf-cover-row">
+          <div class="mf-cover-prev" id="mfCoverPrev">📖</div>
+          <div>
+            <button type="button" class="mf-btn-sm" onclick="document.getElementById('mfCoverFile').click()">Choose image</button>
+            <button type="button" class="mf-btn-sm" id="mfCoverRemove" style="display:none;margin-left:6px" onclick="removeManualCover()">Remove</button>
+            <input type="file" id="mfCoverFile" accept="image/*" style="display:none" onchange="onManualCover(this)">
+          </div>
+        </div>
+      </div>
+      <div class="mf-row">
+        <div class="mf-field"><label for="mfPages">Page count</label><input type="number" id="mfPages" min="1" inputmode="numeric"></div>
+        <div class="mf-field"><label for="mfYear">Release year</label><input type="number" id="mfYear" min="1" max="2100" inputmode="numeric" placeholder="e.g. 2026"></div>
+      </div>
+      <div class="mf-row">
+        <div class="mf-field"><label for="mfIsbn">ISBN</label><input type="text" id="mfIsbn" inputmode="numeric" maxlength="20" autocomplete="off"></div>
+        <div class="mf-field"><label for="mfPublisher">Publisher</label><input type="text" id="mfPublisher" maxlength="200" autocomplete="off"></div>
+      </div>
+      <div class="mf-field"><label>Genres <span style="font-weight:400;color:var(--terracotta)">(up to 3, optional)</span></label><div class="mf-genres" id="mfGenres"></div></div>
+      <div class="mf-field"><label for="mfSynopsis">Synopsis</label><textarea id="mfSynopsis" maxlength="5000"></textarea></div>
+      <div class="mf-actions">
+        <button type="button" class="mf-cancel" onclick="closeManualModal()">Cancel</button>
+        <button type="button" class="mf-save" onclick="saveManualBook()">Continue</button>
+      </div>
+    </div>
   </div>
 
   <!-- ── Add to Collection Modal ── -->
@@ -1135,6 +1199,7 @@
             <span class="state-icon">🔍</span>
             <h2 class="state-title">No results found</h2>
             <p class="state-desc">We couldn't find any books matching "<strong>${WR.escapeHTML(query)}</strong>".<br>Try a different title, author name, or ISBN.</p>
+            <button class="manual-link-btn" onclick="openManualModal()">+ Manually Enter Book</button>
           </div>`;
         return;
       }
@@ -1157,6 +1222,8 @@
         const card = buildResultCard(book, i);
         grid.appendChild(card);
       });
+      area.insertAdjacentHTML("beforeend",
+        `<div class="manual-footer">Not seeing the result you're looking for? <a onclick="openManualModal()">Manually enter your book.</a></div>`);
     }
 
     function buildResultCard(book, index) {
@@ -1238,6 +1305,140 @@
         </div>`;
     }
 
+    // ── Manual Book Entry ─────────────────────────────────────
+    let manualCover  = null;
+    let manualGenres = [];
+    let manualReopen = false;
+
+    function renderManualGenres() {
+      const box = document.getElementById("mfGenres");
+      const list = (WR.GENRE_LIST || []).filter(g => !["Fiction","Nonfiction","General"].includes(g));
+      box.innerHTML = list.map(g =>
+        `<button type="button" class="mf-chip${manualGenres.includes(g) ? " on" : ""}" data-g="${WR.escapeHTML(g)}">${WR.escapeHTML(g)}</button>`
+      ).join("");
+      box.querySelectorAll(".mf-chip").forEach(b => b.onclick = () => {
+        const g = b.dataset.g, i = manualGenres.indexOf(g);
+        if (i >= 0) manualGenres.splice(i, 1);
+        else if (manualGenres.length < 3) manualGenres.push(g);
+        else { WR.showToast("Pick up to 3 genres.", "error"); return; }
+        renderManualGenres();
+      });
+    }
+
+    function setManualCoverPreview() {
+      const prev = document.getElementById("mfCoverPrev");
+      prev.innerHTML = manualCover ? `<img src="${manualCover}" alt="Cover">` : "📖";
+      document.getElementById("mfCoverRemove").style.display = manualCover ? "inline-block" : "none";
+    }
+
+    function openManualModal() {
+      // Prefill from the search boxes on first open only
+      if (!manualReopen) {
+        const t = (document.getElementById("searchInput")?.value || "").trim();
+        const a = (document.getElementById("authorInput")?.value || "").trim();
+        if (t && searchType !== "isbn" && !document.getElementById("mfTitle").value) document.getElementById("mfTitle").value = t;
+        if (t && searchType === "isbn" && !document.getElementById("mfIsbn").value) document.getElementById("mfIsbn").value = t;
+        if (a && !document.getElementById("mfAuthor").value) document.getElementById("mfAuthor").value = a;
+      }
+      renderManualGenres();
+      setManualCoverPreview();
+      document.getElementById("mfErr").style.display = "none";
+      document.getElementById("manualModal").classList.add("open");
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeManualModal() {
+      document.getElementById("manualModal").classList.remove("open");
+      document.body.style.overflow = "";
+    }
+
+    function resetManualForm() {
+      ["mfTitle","mfAuthor","mfPages","mfYear","mfIsbn","mfPublisher","mfSynopsis"].forEach(id => document.getElementById(id).value = "");
+      manualCover = null; manualGenres = []; manualReopen = false;
+      document.getElementById("mfCoverFile").value = "";
+    }
+
+    function removeManualCover() {
+      manualCover = null;
+      document.getElementById("mfCoverFile").value = "";
+      setManualCoverPreview();
+    }
+
+    // Downscale to keep the stored image small (it is saved with the book record)
+    function onManualCover(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { WR.showToast("Please choose an image file.", "error"); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const MAX = 600;
+          const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width  = Math.max(1, Math.round(img.width  * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          manualCover = c.toDataURL("image/jpeg", 0.85);
+          setManualCoverPreview();
+        };
+        img.onerror = () => WR.showToast("Couldn't read that image.", "error");
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function saveManualBook() {
+      const err = document.getElementById("mfErr");
+      const fail = msg => { err.textContent = msg; err.style.display = "block"; err.scrollIntoView({block:"nearest"}); };
+
+      const title   = document.getElementById("mfTitle").value.trim();
+      const authors = document.getElementById("mfAuthor").value.split(",").map(a => a.trim()).filter(Boolean);
+      if (!title)          return fail("Please enter a title.");
+      if (!authors.length) return fail("Please enter an author.");
+
+      const pagesRaw = document.getElementById("mfPages").value.trim();
+      const pages = pagesRaw ? Math.round(parseFloat(pagesRaw)) : null;
+      if (pagesRaw && !(pages > 0)) return fail("Page count must be a positive number.");
+
+      const yearRaw = document.getElementById("mfYear").value.trim();
+      if (yearRaw && !/^\d{4}$/.test(yearRaw)) return fail("Release year should be four digits, like 2026.");
+
+      const isbnRaw = document.getElementById("mfIsbn").value.replace(/[\s-]/g, "").toUpperCase();
+      let isbn13 = null, isbn10 = null;
+      if (isbnRaw) {
+        if (/^\d{13}$/.test(isbnRaw)) isbn13 = isbnRaw;
+        else if (/^\d{9}[\dX]$/.test(isbnRaw)) isbn10 = isbnRaw;
+        else return fail("ISBN should be 10 or 13 digits.");
+      }
+
+      const user = WR.getCurrentUser();
+      const book = {
+        bookId:        "manual_" + (user ? user.uid.slice(0, 6) : "x") + "_" + WR.generateId(),
+        manual:        true,
+        title,
+        authors,
+        author:        authors.join(", "),
+        isbn13, isbn10,
+        pageCount:     pages,
+        publishedDate: yearRaw || "",
+        publisher:     document.getElementById("mfPublisher").value.trim(),
+        description:   document.getElementById("mfSynopsis").value.trim(),
+        categories:    [],
+        genres:        manualGenres.slice(),
+        coverURL:      manualCover || null,
+        averageRating: null,
+        ratingsCount:  0
+      };
+
+      lastResults.push(book);
+      manualReopen = true;      // if they back out of the next step, the form comes back filled in
+      closeManualModal();
+      openAddModal(lastResults.length - 1);
+    }
+
     // ── Add to Collection Modal ───────────────────────────────
     function openAddModal(index) {
       const book = lastResults[index];
@@ -1276,12 +1477,15 @@
       document.body.style.overflow = "hidden";
     }
 
-    function closeModal() {
+    function closeModal(saved) {
       document.getElementById("addModal").classList.remove("open");
       document.body.style.overflow = "";
+      const wasManual = !!(modalBook && modalBook.manual);
+      if (wasManual) { lastResults = lastResults.filter(b => b !== modalBook); }
       modalBook      = null;
       selectedOption = null;
       selectedSub    = null;
+      if (wasManual && saved !== true) openManualModal();   // cancelled: back to the form with their entries intact
     }
 
     function handleModalOverlayClick(e) {
@@ -1383,6 +1587,7 @@
         // Update card badges without re-searching
         updateCardBadges(bookId, flags);
 
+        const wasManualBook = !!modalBook.manual;
         WR.showToast(
           selectedOption === "library"  ? "Added to your library! 📚"  :
           selectedOption === "read"     ? "Added to your read list! ✅" :
@@ -1390,7 +1595,14 @@
           "Added to your wishlist! ⭐", "success"
         );
 
-        closeModal();
+        if (wasManualBook) {
+          resetManualForm();
+          closeModal(true);
+          // Take them straight to the book page so they can rate it, add notes, etc.
+          setTimeout(() => { location.href = `book.html?id=${encodeURIComponent(bookId)}`; }, 700);
+          return;
+        }
+        closeModal(true);
 
       } catch (e) {
         console.error("Error adding book:", e);
@@ -1638,6 +1850,11 @@
     window.doSearch            = doSearch;
     window.doAuthorSearch      = doAuthorSearch;
     window.openAddModal       = openAddModal;
+    window.openManualModal    = openManualModal;
+    window.closeManualModal   = closeManualModal;
+    window.saveManualBook     = saveManualBook;
+    window.onManualCover      = onManualCover;
+    window.removeManualCover  = removeManualCover;
     window.closeModal         = closeModal;
     window.handleModalOverlayClick = handleModalOverlayClick;
     window.selectOption       = selectOption;
