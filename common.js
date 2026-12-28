@@ -2440,6 +2440,46 @@ function getBadgeMonthLabel(badgeId) {
 
 // ─── Sort helpers ────────────────────────────────────────────
 // Title key: lowercase, drop leading "the/a/an", strip punctuation
+// ─── Annual reads helpers ────────────────────────────────────
+// Groups finished reads by the year they were finished. A book read more than once
+// in the same year counts (and shows) once; its latest finish date and rating win.
+function getBooksReadByYear(books) {
+  const byYear = {};
+  (books || []).forEach(b => {
+    const perYear = {};
+    (b.readingSessions || []).forEach(s => {
+      if (!s.completed || !s.endDate) return;
+      const y = parseInt(String(s.endDate).substring(0, 4), 10);
+      if (!y) return;
+      const r = parseFloat(s.rating);
+      const cur = perYear[y];
+      if (!cur) perYear[y] = { endDate: s.endDate, rating: r > 0 ? r : null };
+      else {
+        if (s.endDate > cur.endDate) cur.endDate = s.endDate;
+        if (r > 0 && (!cur.rating || s.endDate >= cur.endDate)) cur.rating = r;
+      }
+    });
+    Object.keys(perYear).forEach(y => {
+      (byYear[y] = byYear[y] || []).push({ book: b, endDate: perYear[y].endDate, rating: perYear[y].rating });
+    });
+  });
+  Object.keys(byYear).forEach(y => byYear[y].sort((a, c) => c.endDate.localeCompare(a.endDate)));
+  return byYear;
+}
+
+// Books with a finished read but no finish date (can't be placed in a year)
+function countUndatedReads(books) {
+  return (books || []).filter(b => (b.readingSessions || []).some(s => s.completed && !s.endDate)).length;
+}
+
+// Goal for a given year (new annualGoals map first, then the legacy single annualGoal)
+function getAnnualGoalFor(profile, year) {
+  const g = profile?.annualGoals?.[year];
+  if (g?.target) return g;
+  if (profile?.annualGoal?.year === year) return profile.annualGoal;
+  return null;
+}
+
 function titleSortKey(title) {
   return String(title || "").toLowerCase().trim()
     .replace(/^[^a-z0-9]+/, "")
@@ -2753,6 +2793,9 @@ window.WR = {
   isAdmin:        () => ADMIN_UIDS.includes(_currentUser?.uid),
   signOut,
   titleSortKey,
+  getBooksReadByYear,
+  countUndatedReads,
+  getAnnualGoalFor,
   authorSortKey,
   libraryAddedMillis,
   findDuplicateGroups,
