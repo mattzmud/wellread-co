@@ -1510,6 +1510,12 @@ function normalizeGoogleBook(item) {
 // ─── Firestore — Book DB ─────────────────────────────────────
 // Title + optional author search — uses Google Books field operators
 // for precision, then supplements with Open Library
+// One author -> inauthor:Name.  Several authors joined with "|" -> every one must match.
+function authorClause(author) {
+  const names = String(author).split("|").map(n => n.trim()).filter(Boolean);
+  return names.length > 1 ? names.map(n => `inauthor:"${n}"`).join(" ") : `inauthor:${names[0] || author}`;
+}
+
 async function lookupBookTitleAuthor(title, author = "") {
   const hasTitle  = title.trim().length > 0;
   const hasAuthor = author.trim().length > 0;
@@ -1518,11 +1524,11 @@ async function lookupBookTitleAuthor(title, author = "") {
   let query = "";
 
   if (hasTitle && hasAuthor) {
-    query = `intitle:${title} inauthor:${author}`;
+    query = `intitle:${title} ${authorClause(author)}`;
   } else if (hasTitle) {
     query = `intitle:${title}`;
   } else if (hasAuthor) {
-    query = `inauthor:${author}`;
+    query = authorClause(author);
   } else {
     return [];
   }
@@ -1535,7 +1541,7 @@ async function lookupBookTitleAuthor(title, author = "") {
       try {
         const snap = await _db.collection("books")
           .orderBy("addedAt", "desc").limit(200).get();
-        const q = (title || author).toLowerCase();
+        const q = (title || author.split("|")[0]).toLowerCase();
         snap.docs.forEach(d => {
           const b = d.data();
           if (
