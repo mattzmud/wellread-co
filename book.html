@@ -886,6 +886,7 @@
                 ${genres.map(g => `<span style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;background:var(--lavender-mist);color:var(--amethyst);border:1px solid var(--border);letter-spacing:0.03em;">${WR.escapeHTML(g)}</span>`).join("")}
               </div>` : "";
             })()}
+            ${book.adminVerified ? `<div style="margin-top:8px;"><span title="These details were checked and corrected by WellRead Co." style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;background:#E3F1EA;color:#1A3D2E;border:1px solid #9DC4B0;">✓ Verified details</span></div>` : ""}
             ${ratingHTML}
             <div class="book-details-grid">${detailsHTML}</div>
             <div class="action-buttons">${actionsHTML}</div>
