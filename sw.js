@@ -5,7 +5,7 @@
 
 // ⚠️ Bump this version number every time you deploy changes.
 // This forces the old cache to be cleared and fresh files fetched.
-const CACHE_NAME    = "wellread-v55";
+const CACHE_NAME    = "wellread-v56";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -21,6 +21,7 @@ const STATIC_ASSETS = [
   "/login.html",
   "/reset.html",
   "/share.html",
+  "/share-year.html",
   "/admin.html",
   "/common.js",
   "/manifest.json",
