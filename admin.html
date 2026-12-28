@@ -216,6 +216,12 @@
       <div id="detailViewContent" style="background:#fff;border-radius:12px;border:1px solid var(--border);overflow:hidden;"></div>
     </div>
 
+    <!-- Book Data Edit Requests -->
+    <div class="notif-card" id="reqQueueCard" style="margin-bottom:1.75rem;">
+      <h2 class="card-title">📝 Book Data Edit Requests <span id="reqQueueBadge" class="be-badge" style="display:none;background:#FBE9E7;color:#B3261E;border-color:#E8B4AE;margin-left:6px;"></span></h2>
+      <div id="reqQueueList" style="font-size:13px;color:var(--terracotta);">Loading…</div>
+    </div>
+
     <!-- Notification Deployment -->
     <div class="notif-card">
       <h2 class="card-title">📢 Send App Notification</h2>
@@ -311,8 +317,20 @@
     #bookEditModal .be-verify { background:#E3F1EA; border:1px solid #9DC4B0; border-radius:10px; padding:10px 12px; font-size:13px; color:#1A3D2E; display:flex; gap:10px; align-items:flex-start; }
     #bookEditModal .be-verify input { margin-top:3px; width:17px; height:17px; accent-color:#2E6B50; flex-shrink:0; }
     #bookEditModal .be-err { color:#B3261E; font-size:13px; margin-bottom:8px; display:none; }
+    .rv-sub { border:1px solid var(--border); border-radius:12px; background:#fff; padding:12px; margin-bottom:12px; }
+    .rv-sub.done { opacity:.55; }
+    .rv-tbl { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+    .rv-tbl th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--amethyst); padding:4px 6px; }
+    .rv-tbl td { vertical-align:top; padding:6px; border-top:1px solid var(--border); word-break:break-word; color:var(--deep-plum); }
+    .rv-tbl td.cur { background:#FAF6EE; } .rv-tbl td.new { background:#E3F1EA; }
+    .rv-tbl img { width:54px; height:80px; object-fit:cover; border-radius:4px; }
+    .rv-note { font-size:12px; color:#8A5A12; background:#FFF4DC; border:1px solid #E8D29B; border-radius:8px; padding:7px 9px; margin:6px 0; }
+    .rv-reason { width:100%; min-height:60px; padding:8px; border:1.5px solid var(--border); border-radius:8px; font-family:'Nunito Sans',sans-serif; font-size:13px; resize:vertical; }
     .be-badge { font-size:10px; font-weight:700; padding:2px 7px; border-radius:10px; background:#E3F1EA; color:#1A3D2E; border:1px solid #9DC4B0; white-space:nowrap; }
   </style>
+  <div class="modal-overlay" id="reqReviewModal" onclick="if(event.target===this)closeReqReview()">
+    <div style="background:var(--aged-paper);border-radius:20px;padding:1.5rem;width:100%;max-width:720px;max-height:92vh;overflow-y:auto;box-shadow:0 8px 40px rgba(45,27,78,0.25);margin:1rem;" id="reqReviewBox"></div>
+  </div>
   <div class="modal-overlay" id="bookInfoModal" onclick="if(event.target===this)closeBookInfo()">
     <div style="background:var(--aged-paper);border-radius:20px;padding:1.5rem;width:100%;max-width:600px;max-height:92vh;overflow-y:auto;box-shadow:0 8px 40px rgba(45,27,78,0.25);margin:1rem;" id="bookInfoBox"></div>
   </div>
@@ -382,7 +400,7 @@
         setTimeout(() => { location.href = "index.html"; }, 1000);
         return;
       }
-      await Promise.all([loadStats(), loadUsers(), loadNotifLedger()]);
+      await Promise.all([loadStats(), loadUsers(), loadNotifLedger(), loadRequestQueue()]);
       try { initQuill(); } catch(e) { console.error("Quill init error:", e); }
 
       // Belt-and-suspenders: attach confirm button listener directly
@@ -924,7 +942,176 @@
       document.body.style.overflow = "";
     }
 
+    // ── Book Data Edit Requests (queue + review) ──────────────
+    const RV_LABELS = { title:"Title", authors:"Author(s)", isbn13:"ISBN-13", isbn10:"ISBN-10", pageCount:"Pages", publishedDate:"Published", publisher:"Publisher", seriesInfo:"Series", description:"Synopsis", genres:"Genres", coverURL:"Cover" };
+    let rvBookId = null, rvBook = null, rvSubs = [];
+
+    async function loadRequestQueue() {
+      const el = document.getElementById("reqQueueList"), badge = document.getElementById("reqQueueBadge");
+      if (!el) return;
+      try {
+        const snap = await WR.getDb().collection("bookEditRequests").where("status", "==", "pending").get();
+        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => (r.requestCount || 0) > 0)
+          .sort((a, b) => (a.updatedAt?.seconds || 0) - (b.updatedAt?.seconds || 0));
+        const total = rows.reduce((n, r) => n + (r.requestCount || 0), 0);
+        badge.style.display = rows.length ? "inline-block" : "none";
+        badge.textContent = total + " open";
+        if (!rows.length) { el.textContent = "No open requests. 🎉"; return; }
+        const e = WR.escapeHTML;
+        el.innerHTML = rows.map(r => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);">
+            <div style="min-width:0;"><div style="font-weight:700;color:var(--deep-plum);">${e(r.title || r.id)}</div>
+              <div style="font-size:12px;color:#8E849C;">${e(r.isbn || "")} · ${r.requestCount} request${r.requestCount === 1 ? "" : "s"}${r.updatedAt ? " · " + WR.formatRelativeTime(r.updatedAt) : ""}</div></div>
+            <button class="be-sm" style="background:var(--amethyst);color:#FAF6EE;" onclick="openReqReview('${e(r.id).replace(/'/g, "")}')">Review</button>
+          </div>`).join("");
+      } catch (err) { console.error(err); el.textContent = "Couldn't load requests."; }
+    }
+
+    function rvFmt(k, v) {
+      const e = WR.escapeHTML;
+      if (k === "coverURL") return v ? `<img src="${e(v)}" alt="">` : '<span style="color:#BDB5CC;">none</span>';
+      if (Array.isArray(v)) v = v.join(", ");
+      if (v === null || v === undefined || v === "") return '<span style="color:#BDB5CC;">(empty)</span>';
+      if (k === "description" && String(v).length > 400) v = String(v).slice(0, 400) + "…";
+      return e(String(v));
+    }
+    function rvCurrent(b, k) { return k === "authors" ? (Array.isArray(b.authors) ? b.authors : (b.author ? [b.author] : [])) : b[k]; }
+
+    async function openReqReview(bookId) {
+      rvBookId = bookId;
+      const box = document.getElementById("reqReviewBox");
+      box.innerHTML = '<p style="padding:1.5rem;text-align:center;color:var(--terracotta);">Loading…</p>';
+      document.getElementById("reqReviewModal").classList.add("open");
+      document.body.style.overflow = "hidden";
+      try {
+        const db = WR.getDb();
+        const [bSnap, sSnap] = await Promise.all([
+          db.collection("books").doc(bookId).get(),
+          db.collection("bookEditRequests").doc(bookId).collection("submissions").get()
+        ]);
+        if (!bSnap.exists) { box.innerHTML = '<p style="padding:1.5rem;">That book no longer exists.</p><button class="be-sm" onclick="closeReqReview()">Close</button>'; return; }
+        rvBook = { id: bSnap.id, ...bSnap.data() };
+        rvSubs = sSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .filter(x => !x.status || x.status === "pending")
+          .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+        renderReqReview();
+      } catch (err) { console.error(err); box.innerHTML = '<p style="padding:1.5rem;">Couldn\'t load this request.</p><button class="be-sm" onclick="closeReqReview()">Close</button>'; }
+    }
+
+    function renderReqReview() {
+      const e = WR.escapeHTML, b = rvBook, box = document.getElementById("reqReviewBox");
+      const head = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:.75rem;">
+          <div><h2 style="font-family:'Playfair Display',serif;font-size:20px;color:var(--deep-plum);">${e(b.title || "Untitled")}</h2>
+          <div style="font-size:13px;color:var(--terracotta);">${e(adminBookAuthor(b))} · ${e(b.isbn13 || b.isbn10 || "")} ${b.adminVerified ? '<span class="be-badge">✓ Verified</span>' : ""}</div></div>
+          <button class="be-sm" style="border-color:var(--border);color:var(--deep-plum);" onclick="closeReqReview()">Close</button></div>
+          <div style="font-size:12px;color:#8E849C;margin-bottom:10px;">Green = what the user proposes. Tan = what the book has right now.</div>`;
+      if (!rvSubs.length) { box.innerHTML = head + '<p style="padding:1rem 0;">No open submissions. ✓</p>'; return; }
+      box.innerHTML = head + rvSubs.map((x, i) => {
+        const keys = (x.changedFields || []).filter(k => RV_LABELS[k]);
+        const rows = keys.map(k => `<tr><td style="font-weight:700;width:90px;">${RV_LABELS[k]}</td><td class="cur">${rvFmt(k, rvCurrent(b, k))}</td><td class="new">${rvFmt(k, x.proposed ? x.proposed[k] : null)}</td></tr>`).join("");
+        return `<div class="rv-sub" id="rvSub${i}">
+          <div style="display:flex;justify-content:space-between;gap:8px;"><strong style="color:var(--deep-plum);">${e(x.displayName || x.uid || "User")}</strong>
+            <span style="font-size:12px;color:#8E849C;">${x.createdAt ? WR.formatRelativeTime(x.createdAt) : ""}</span></div>
+          ${x.notes ? `<div style="margin:6px 0;font-size:13px;background:var(--lavender-mist);border-radius:8px;padding:7px 9px;color:var(--deep-plum);"><b>Notes:</b> ${e(x.notes)}</div>` : ""}
+          ${rows ? `<table class="rv-tbl"><thead><tr><th></th><th>Current</th><th>Proposed</th></tr></thead><tbody>${rows}</tbody></table>` : '<div style="font-size:13px;color:#8E849C;margin:6px 0;">No field changes. Notes only.</div>'}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;">
+            ${rows ? `<button class="be-sm" style="background:#2E6B50;border-color:#2E6B50;color:#fff;" onclick="rvAccept(${i})">✓ Accept as-is</button>
+            <button class="be-sm" onclick="rvEditFirst(${i})">✏️ Edit first</button>` : `<button class="be-sm" onclick="rvEditFirst(${i})">✏️ Edit book</button>`}
+          </div>
+          <label style="font-size:11px;font-weight:700;color:var(--terracotta);text-transform:uppercase;letter-spacing:.05em;">Reply / reject reason</label>
+          <div class="rv-note">⚠️ Whatever you type here is sent to the user in their in-app notification. A reason is required to reject. On accept it is added as an optional note.</div>
+          <textarea class="rv-reason" id="rvReason${i}" maxlength="500" placeholder="e.g. The ISBN you submitted is for the paperback edition…"></textarea>
+          <div style="margin-top:8px;"><button class="be-sm" style="border-color:#B3261E;color:#B3261E;" onclick="rvReject(${i})">Reject</button></div>
+        </div>`;
+      }).join("");
+    }
+    function closeReqReview() {
+      document.getElementById("reqReviewModal").classList.remove("open");
+      document.body.style.overflow = "";
+    }
+
+    async function rvPropagate(rec) {
+      const user = WR.getCurrentUser();
+      const idToken = await user.getIdToken();
+      const res = await fetch(WORKER_URL, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "propagate_book_update", idToken, bookId: rvBookId,
+          fields: { title: rec.title, author: (rec.authors || []).join(", "), isbn: rec.isbn13 || rec.isbn10 || null, coverURL: rec.coverURL, genres: rec.genres } })
+      });
+      const out = await res.json().catch(() => ({}));
+      return res.ok ? out.updated : null;
+    }
+
+    async function rvAccept(i) {
+      const x = rvSubs[i]; if (!x) return;
+      const changes = {};
+      (x.changedFields || []).filter(k => RV_LABELS[k]).forEach(k => { changes[k] = x.proposed[k] === undefined ? null : x.proposed[k]; });
+      if (!Object.keys(changes).length) { WR.showToast("Nothing to apply.", "error"); return; }
+      try {
+        const user = WR.getCurrentUser();
+        await WR.getDb().collection("books").doc(rvBookId).set({ ...changes, adminVerified: true, adminEditedAt: firebase.firestore.FieldValue.serverTimestamp(), adminEditedBy: user.uid }, { merge: true });
+        const merged = { ...rvBook, ...changes };
+        let n = null; try { n = await rvPropagate(merged); } catch (_) {}
+        await rvResolve(x, "accepted", document.getElementById("rvReason" + i).value.trim(), false);
+        WR.showToast(n === null ? "Accepted. User copies will sync when opened." : `Accepted. Updated ${n} user cop${n === 1 ? "y" : "ies"}.`, "success");
+        rvBook = merged; const ab = adminBooks.find(b => b.id === rvBookId); if (ab) Object.assign(ab, changes, { adminVerified: true });
+        await rvAfter(x);
+      } catch (err) { console.error(err); WR.showToast("Couldn't accept: " + err.message, "error"); }
+    }
+
+    async function rvReject(i) {
+      const x = rvSubs[i]; if (!x) return;
+      const reason = document.getElementById("rvReason" + i).value.trim();
+      if (!reason) { WR.showToast("Please type a reason. It will be shown to the user.", "error"); return; }
+      try {
+        await rvResolve(x, "rejected", reason, false);
+        WR.showToast("Rejected. The user has been notified.", "success");
+        await rvAfter(x);
+      } catch (err) { console.error(err); WR.showToast("Couldn't reject: " + err.message, "error"); }
+    }
+
+    function rvEditFirst(i) {
+      const x = rvSubs[i]; if (!x) return;
+      const merged = { ...rvBook };
+      (x.changedFields || []).filter(k => RV_LABELS[k]).forEach(k => { merged[k] = x.proposed[k]; });
+      beReviewCtx = { sub: x, note: document.getElementById("rvReason" + i).value.trim() };
+      beBook = merged;
+      document.getElementById("beHeading").textContent = "Review request";
+      document.getElementById("beSub").textContent = `Editing ${merged.title}. Saving applies your version and resolves ${x.displayName || "this user"}'s request as accepted.`;
+      document.getElementById("beErr").style.display = "none";
+      document.getElementById("beVerified").checked = true;
+      beFill(merged);
+      closeReqReview();
+      document.getElementById("bookEditModal").classList.add("open");
+      document.body.style.overflow = "hidden";
+    }
+
+    // Mark a submission resolved, notify the user, and close/reset the parent when nothing is left.
+    async function rvResolve(x, status, reason, edited) {
+      const db = WR.getDb(), user = WR.getCurrentUser();
+      const bookId = x.bookId || rvBookId;
+      const ref = db.collection("bookEditRequests").doc(bookId);
+      const upd = { status, resolvedAt: firebase.firestore.FieldValue.serverTimestamp(), resolvedBy: user.uid };
+      if (reason) upd.adminReply = reason;
+      await ref.collection("submissions").doc(x.id).set(upd, { merge: true });
+      const title = x.title || (rvBook && rvBook.title) || "your book";
+      let body;
+      if (status === "accepted") body = `Thanks! Your update request for "${title}" was accepted${edited ? " (with some edits)" : ""}. The book's details have been updated.` + (reason ? ` Note from the admin: ${reason}` : "");
+      else body = `Your update request for "${title}" wasn't applied. Reason: ${reason}`;
+      if (x.uid) await WR.createNotification(x.uid, { type: "book_update", title: status === "accepted" ? "Book update accepted" : "Book update request declined", body });
+      const left = (await ref.collection("submissions").get()).docs.filter(d => d.id !== x.id && (!d.data().status || d.data().status === "pending")).length;
+      await ref.set(left ? { requestCount: left, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }
+                         : { status: "resolved", requestCount: 0, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    }
+
+    async function rvAfter(x) {
+      rvSubs = rvSubs.filter(s => s.id !== x.id);
+      renderReqReview();
+      loadRequestQueue();
+    }
+
     // ── Book editor ─────────────────────────────────────────────
+    let beReviewCtx = null;
     let beBook = null, beCover = null, beGenres = [];
 
     function beRenderGenres() {
@@ -1000,6 +1187,7 @@
       document.body.style.overflow = "hidden";
     }
     function closeBookEditor() {
+      beReviewCtx = null;
       document.getElementById("bookEditModal").classList.remove("open");
       document.body.style.overflow = "";
     }
@@ -1057,8 +1245,10 @@
       try {
         const user = WR.getCurrentUser();
         const record = { ...fields, adminVerified: verified, adminEditedAt: firebase.firestore.FieldValue.serverTimestamp(), adminEditedBy: user.uid };
+        const ctx = beReviewCtx;
         await WR.getDb().collection("books").doc(beBook.id).set(record, { merge: true });
         Object.assign(beBook, fields, { adminVerified: verified });
+        const ab = adminBooks.find(b => b.id === beBook.id); if (ab && ab !== beBook) Object.assign(ab, fields, { adminVerified: verified });
 
         // Push the user-visible copies (title/author/ISBN/cover/genres) into every user's record
         let msg = "Saved.";
@@ -1076,7 +1266,15 @@
         } catch (e) { msg = "Saved, but couldn't reach the Worker to update user copies. They will sync when opened."; }
 
         closeBookEditor();
-        renderAdminBooks();
+        try { renderAdminBooks(); } catch (_) {}
+        if (ctx) {
+          try {
+            rvBookId = beBook.id; rvBook = beBook;
+            await rvResolve(ctx.sub, "accepted", ctx.note, true);
+            msg += " Request resolved and user notified.";
+            loadRequestQueue();
+          } catch (e2) { console.error(e2); msg += " (Couldn't resolve the request. Try again from the queue.)"; }
+        }
         WR.showToast(msg, "success");
       } catch (e) {
         console.error(e);
