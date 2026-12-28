@@ -1673,8 +1673,15 @@ async function lookupBook(query, type = "text") {
   return [...googleMerged, ...olMerged];
 }
 
+// Returns the shared record if an admin has verified it (so callers use it instead of
+// fresher-but-unverified data); otherwise saves the book and returns null.
 async function saveBookToDb(book) {
-  if (!book.bookId) return;
+  if (!book.bookId) return null;
+  try {
+    // Admin-verified records are never overwritten by search results or refreshes
+    const existing = await _db.collection("books").doc(book.bookId).get();
+    if (existing.exists && existing.data().adminVerified) return { id: existing.id, ...existing.data() };
+  } catch (e) { /* fall through and try to save */ }
   try {
     await _db.collection("books").doc(book.bookId).set({
       bookId:        book.bookId,
@@ -1700,6 +1707,7 @@ async function saveBookToDb(book) {
   } catch (e) {
     console.error("Error saving book to DB:", e);
   }
+  return null;
 }
 
 // ─── User Book Actions ───────────────────────────────────────
@@ -1719,8 +1727,16 @@ async function addBookToUserCollection(book, flags = {}, opts = {}) {
     } catch (e) { console.error("Duplicate check error:", e); }
   }
 
-  // Ensure book exists in global DB
-  await saveBookToDb(book);
+  // Ensure book exists in global DB. If an admin has verified it, use the verified details
+  // for this user's copy instead of whatever the search result said.
+  const verified = await saveBookToDb(book);
+  if (verified) {
+    book = { ...book,
+      title: verified.title, authors: verified.authors, author: undefined,
+      isbn13: verified.isbn13 || null, isbn10: verified.isbn10 || null,
+      coverURL: verified.coverURL || null, genres: verified.genres || [], categories: verified.categories || [],
+      description: verified.description };
+  }
 
   const ref = _db
     .collection("users")
