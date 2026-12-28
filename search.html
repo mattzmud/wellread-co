@@ -916,6 +916,15 @@
       }
 
       // Author search — bypass Firestore, go straight to Google Books
+      const together = params.get("authors");           // several authors, separated by "|"
+      if (together) {
+        const pretty = together.split("|").map(n => n.trim()).filter(Boolean).join(" & ");
+        document.getElementById("searchInput").value = "";
+        document.getElementById("pageTitle").textContent = `Books by ${pretty}`;
+        document.getElementById("pageSubtitle").textContent = `Books written together by ${pretty}`;
+        await doAuthorSearch(together);
+        return;
+      }
       const author = params.get("author");
       if (author) {
         const input = document.getElementById("searchInput");
@@ -1019,15 +1028,16 @@
       // Put author name in the author field, clear title field
       const authorInput = document.getElementById("authorInput");
       const titleInput  = document.getElementById("searchInput");
-      if (authorInput) { authorInput.value = author; }
+      const shown = author.split("|").map(n => n.trim()).filter(Boolean).join(" & ");
+      if (authorInput) { authorInput.value = shown; }
       if (titleInput)  { titleInput.value  = ""; }
-      document.getElementById("pageTitle").textContent    = `Books by ${author}`;
-      document.getElementById("pageSubtitle").textContent = `Showing results for author: ${author}`;
+      document.getElementById("pageTitle").textContent    = `Books by ${shown}`;
+      document.getElementById("pageSubtitle").textContent = `Showing results for author: ${shown}`;
 
       try {
         const results = await WR.lookupBookTitleAuthor("", author);
         lastResults   = results;
-        renderResults(results, `by ${author}`);
+        renderResults(results, `by ${shown}`);
       } catch (e) {
         console.error("Author search error:", e);
         showError();
