@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Share My Year — WellRead Co.</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --lavender-mist: #F7F3FF; --aged-paper: #FAF6EE; --deep-plum: #2D1B4E;
+      --amethyst: #7B5EA7; --faded-moss: #9DC4B0; --warm-gold: #C9A84C;
+      --terracotta: #A0674A; --border: #E8DFC8;
+    }
+    body { font-family: 'Nunito Sans', sans-serif; background: var(--lavender-mist); color: var(--deep-plum); min-height: 100vh; visibility: hidden; }
+    .page-wrap { max-width: 680px; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
+    .page-header { display: flex; align-items: center; gap: 12px; margin-bottom: 1.5rem; }
+    .back-btn { background: none; border: none; font-size: 20px; cursor: pointer; padding: 4px; color: var(--deep-plum); line-height: 1; }
+    .page-title { font-family: 'Playfair Display', serif; font-size: 24px; }
+    .card { background: #fff; border-radius: 16px; border: 1px solid var(--border); padding: 1.25rem 1.5rem; margin-bottom: 1.1rem; }
+    .card-label { font-size: 11px; font-weight: 700; color: var(--amethyst); text-transform: uppercase; letter-spacing: .08em; margin-bottom: .6rem; }
+    select { width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 8px; background: #fff; font-family: inherit; font-size: 16px; color: var(--deep-plum); }
+    .opt { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 15px; cursor: pointer; }
+    .opt input { width: 18px; height: 18px; accent-color: var(--amethyst); flex-shrink: 0; }
+    .opt small { color: var(--terracotta); font-size: 12px; }
+    .hint { font-size: 12px; color: var(--terracotta); margin-top: 6px; }
+    .canvas-wrap { background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); max-width: 360px; margin: 0 auto 1rem; }
+    canvas { width: 100%; height: auto; display: block; }
+    .btn { display: block; width: 100%; padding: 14px; border-radius: 12px; border: none; font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer; margin-bottom: 10px; }
+    .btn-primary { background: var(--amethyst); color: #FAF6EE; }
+    .btn-outline { background: transparent; color: var(--amethyst); border: 1.5px solid var(--amethyst); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .status { text-align: center; font-size: 14px; color: var(--terracotta); padding: 1rem 0; }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+    <div class="page-header">
+      <button class="back-btn" onclick="history.length > 1 ? history.back() : (location.href='index.html')">←</button>
+      <h1 class="page-title">Share My Year</h1>
+    </div>
+
+    <div class="card">
+      <div class="card-label">Year</div>
+      <select id="yearSel" onchange="onYearChange()"></select>
+      <div class="hint" id="yearHint"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">Stats to show</div>
+      <label class="opt"><input type="checkbox" class="stat-cb" value="books" checked> Books read</label>
+      <label class="opt"><input type="checkbox" class="stat-cb" value="pages" checked> Pages read <small>(when page counts are known)</small></label>
+      <label class="opt"><input type="checkbox" class="stat-cb" value="avg" checked> Average rating</label>
+      <label class="opt"><input type="checkbox" class="stat-cb" value="genre" checked> Most-read genre</label>
+      <label class="opt"><input type="checkbox" class="stat-cb" value="longest"> Longest book</label>
+      <label class="opt"><input type="checkbox" class="stat-cb" value="goal"> Annual goal progress</label>
+    </div>
+
+    <div class="card">
+      <div class="card-label">Covers</div>
+      <label class="opt"><input type="checkbox" id="showStars" checked> Show star ratings under covers</label>
+      <div class="card-label" style="margin-top:.9rem;">Order</div>
+      <select id="sortSel">
+        <option value="rating">Rating: 5 stars to 1, then unrated</option>
+        <option value="date">Chronological (order read)</option>
+        <option value="title">Alphabetical by title</option>
+        <option value="author">Alphabetical by author</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="card-label">Preview</div>
+      <div class="status" id="status">Loading your books…</div>
+      <div class="canvas-wrap" id="canvasWrap" style="display:none;"><canvas id="cv" width="1080" height="1920"></canvas></div>
+      <button class="btn btn-primary" id="dlBtn" onclick="downloadGraphic()" disabled>⬇️ <span id="dlLabel">Download PNG</span></button>
+      <button class="btn btn-outline" id="shareBtn" onclick="shareGraphic()" style="display:none;">📤 Share…</button>
+      <div class="hint" style="text-align:center;">1080 × 1920, Story size</div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+  <script src="common.js"></script>
+
+  <script>
+    const W = 1080, H = 1920;
+    let userBooks = [], profile = null, byYear = {}, selYear = null;
+    let pageCache = {};                 // bookId -> pageCount from the shared book record
+    let imgCache  = {};                 // coverURL -> Promise<Image|null>
+    let renderToken = 0;
+
+    WR.initAuth(async (user) => {
+      if (!user) return;
+      try {
+        const db = WR.getDb();
+        const [uSnap, bSnap] = await Promise.all([
+          db.collection("users").doc(user.uid).get(),
+          db.collection("users").doc(user.uid).collection("books").get()
+        ]);
+        profile   = uSnap.exists ? uSnap.data() : {};
+        userBooks = bSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      } catch (e) {
+        console.error(e);
+        document.getElementById("status").textContent = "Couldn't load your books. Please try again.";
+        return;
+      }
+      byYear = WR.getBooksReadByYear(userBooks);
+      const years = Object.keys(byYear).map(Number).sort((a, b) => b - a);
+      const sel = document.getElementById("yearSel");
+      if (!years.length) {
+        document.getElementById("status").textContent = "No finished books with a finish date yet.";
+        return;
+      }
+      sel.innerHTML = years.map(y => `<option value="${y}">${y} (${byYear[y].length} book${byYear[y].length === 1 ? "" : "s"})</option>`).join("");
+      const want = parseInt(new URLSearchParams(location.search).get("year"), 10);
+      selYear = years.includes(want) ? want : years[0];
+      sel.value = selYear;
+      const undated = WR.countUndatedReads(userBooks);
+      if (undated) document.getElementById("yearHint").textContent =
+        `${undated} finished book${undated === 1 ? " has" : "s have"} no finish date and can't be placed in a year.`;
+
+      document.querySelectorAll(".stat-cb, #showStars, #sortSel").forEach(el => el.addEventListener("change", scheduleRender));
+      if (navigator.canShare) document.getElementById("shareBtn").style.display = "block";
+      if (/iPad|iPhone|iPod/.test(navigator.userAgent)) document.getElementById("dlLabel").textContent = "Open to Save (long-press image)";
+      render();
+    });
+
+    function onYearChange() {
+      selYear = parseInt(document.getElementById("yearSel").value, 10);
+      scheduleRender();
+    }
+
+    let timer = null;
+    function scheduleRender() { clearTimeout(timer); timer = setTimeout(render, 150); }
+
+    // ── Data prep ────────────────────────────────────────────
+    function sortedItems(items, mode) {
+      const a = items.slice();
+      if (mode === "date")        a.sort((x, y) => x.endDate.localeCompare(y.endDate));
+      else if (mode === "title")  a.sort((x, y) => WR.titleSortKey(x.book.title).localeCompare(WR.titleSortKey(y.book.title)));
+      else if (mode === "author") a.sort((x, y) => WR.authorSortKey(x.book.author).localeCompare(WR.authorSortKey(y.book.author)) || WR.titleSortKey(x.book.title).localeCompare(WR.titleSortKey(y.book.title)));
+      else a.sort((x, y) => (y.rating || 0) - (x.rating || 0) || x.endDate.localeCompare(y.endDate));   // rating, unrated last
+      return a;
+    }
+
+    async function loadPageCounts(items) {
+      const need = items.map(i => i.book.id).filter(id => !(id in pageCache));
+      const db = WR.getDb();
+      for (let i = 0; i < need.length; i += 10) {
+        await Promise.all(need.slice(i, i + 10).map(async id => {
+          try {
+            const snap = await db.collection("books").doc(id).get();
+            const pc = snap.exists ? parseFloat(snap.data().pageCount) : NaN;
+            pageCache[id] = pc > 0 ? pc : null;
+          } catch (e) { pageCache[id] = null; }
+        }));
+      }
+    }
+
+    function computeStats(items) {
+      const rated = items.filter(i => i.rating);
+      const avg = rated.length ? rated.reduce((s, i) => s + i.rating, 0) / rated.length : null;
+
+      let pages = 0, pagesKnown = 0, longest = null;
+      items.forEach(i => {
+        const pc = pageCache[i.book.id];
+        if (pc) {
+          pages += pc; pagesKnown++;
+          if (!longest || pc > longest.pc) longest = { pc, title: i.book.title };
+        }
+      });
+
+      const counts = {}; const generic = ["Fiction", "Nonfiction", "General"];
+      items.forEach(i => (i.book.genres || []).forEach(g => { counts[g] = (counts[g] || 0) + 1; }));
+      let entries = Object.entries(counts).filter(([g]) => !generic.includes(g));
+      if (!entries.length) entries = Object.entries(counts);
+      entries.sort((a, b) => b[1] - a[1]);
+      const topGenre = entries.length ? { name: entries[0][0], n: entries[0][1] } : null;
+
+      return { avg, pages, pagesKnown, longest, topGenre };
+    }
+
+    function chosenStats(items, st) {
+      const picked = Array.from(document.querySelectorAll(".stat-cb:checked")).map(c => c.value);
+      const out = [];
+      const goal = WR.getAnnualGoalFor(profile, selYear);
+      picked.forEach(k => {
+        if (k === "books")   out.push({ v: String(items.length), l: items.length === 1 ? "book read" : "books read" });
+        if (k === "pages"   && st.pages)     out.push({ v: Math.round(st.pages).toLocaleString("en-US"), l: st.pagesKnown < items.length ? "pages (known)" : "pages read" });
+        if (k === "avg"     && st.avg)       out.push({ v: st.avg.toFixed(1), l: "avg rating (of 5)" });
+        if (k === "genre"   && st.topGenre)  out.push({ v: st.topGenre.name, l: `top genre · ${st.topGenre.n}`, small: true });
+        if (k === "longest" && st.longest)   out.push({ v: Math.round(st.longest.pc).toLocaleString("en-US") + " pp", l: "longest book" });
+        if (k === "goal"    && goal?.target) out.push({ v: `${items.length} / ${goal.target}`, l: "annual goal" });
+      });
+      return out;
+    }
+
+    // ── Drawing helpers ─────────────────────────────────────
+    function loadCover(src) {
+      if (imgCache[src]) return imgCache[src];
+      imgCache[src] = new Promise(resolve => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        if (/^data:/i.test(src)) { img.src = src; return; }
+        fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "proxy_image", url: src }) })
+          .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+          .then(b => { img.src = URL.createObjectURL(b); })
+          .catch(() => resolve(null));
+      });
+      return imgCache[src];
+    }
+
+    async function loadAllCovers(items) {
+      const urls = items.map(i => i.book.coverURL).filter(Boolean);
+      const queue = Array.from(new Set(urls));
+      const workers = Array.from({ length: 6 }, async () => {
+        while (queue.length) await loadCover(queue.shift());
+      });
+      await Promise.all(workers);
+    }
+
+    function rr(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    }
+
+    function starPath(ctx, cx, cy, r) {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + i * Math.PI / 5;
+        const rad = i % 2 === 0 ? r : r * 0.42;
+        const px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad;
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+    }
+
+    function drawStars(ctx, rating, cx, cy, size) {
+      const r = size / 2, gap = size * 0.12, total = 5 * size + 4 * gap;
+      let x = cx - total / 2 + r;
+      for (let i = 0; i < 5; i++) {
+        const fill = Math.max(0, Math.min(1, rating - i));
+        ctx.save();
+        starPath(ctx, x, cy, r);
+        ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.fill();
+        if (fill > 0) {
+          ctx.save(); starPath(ctx, x, cy, r); ctx.clip();
+          ctx.fillStyle = "#E8C45A";
+          ctx.fillRect(x - r, cy - r, size * fill, size);
+          ctx.restore();
+        }
+        ctx.restore();
+        x += size + gap;
+      }
+    }
+
+    function wrapText(ctx, text, maxW, maxLines) {
+      const words = String(text || "").split(/\s+/); const lines = []; let cur = "";
+      words.forEach(w => {
+        const t = cur ? cur + " " + w : w;
+        if (ctx.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; }
+      });
+      if (cur) lines.push(cur);
+      return lines.slice(0, maxLines);
+    }
+
+    function drawPlaceholder(ctx, x, y, w, h, book) {
+      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      g.addColorStop(0, "#7B5EA7"); g.addColorStop(1, "#4A2D7A");
+      ctx.fillStyle = g; rr(ctx, x, y, w, h, Math.max(4, w * 0.05)); ctx.fill();
+      if (w < 70) return;
+      ctx.fillStyle = "#F7F3FF"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+      const fs = Math.max(10, w * 0.115);
+      ctx.font = `700 ${fs}px 'Playfair Display', serif`;
+      const lines = wrapText(ctx, book.title, w * 0.8, 5);
+      lines.forEach((ln, i) => ctx.fillText(ln, x + w / 2, y + h * 0.14 + i * fs * 1.2));
+    }
+
+    // Choose the column count that gives the biggest covers inside the box
+    function bestGrid(n, boxW, boxH, gap, labelRatio) {
+      let best = { cols: 1, cw: 0 };
+      for (let cols = 1; cols <= n; cols++) {
+        const rows = Math.ceil(n / cols);
+        const cwW = (boxW - gap * (cols - 1)) / cols;
+        // cover height = 1.5*cw, plus the star row (labelRatio * cw)
+        const cwH = (boxH - gap * (rows - 1)) / (rows * (1.5 + labelRatio));
+        const cw = Math.min(cwW, cwH);
+        if (cw > best.cw) best = { cols, rows, cw };
+      }
+      return best;
+    }
+
+    // ── Render ───────────────────────────────────────────────
+    async function render() {
+      if (!selYear) return;
+      const token = ++renderToken;
+      const status = document.getElementById("status");
+      document.getElementById("dlBtn").disabled = true;
+      status.style.display = "block"; status.textContent = "Building your graphic…";
+
+      const items = sortedItems(byYear[selYear] || [], document.getElementById("sortSel").value);
+      const wantPages = document.querySelector('.stat-cb[value="pages"]').checked || document.querySelector('.stat-cb[value="longest"]').checked;
+      await Promise.all([
+        loadAllCovers(items),
+        wantPages ? loadPageCounts(items) : Promise.resolve(),
+        document.fonts.load("700 60px 'Playfair Display'"),
+        document.fonts.load("700 30px 'Nunito Sans'"),
+        document.fonts.load("400 30px 'Nunito Sans'")
+      ]);
+      if (token !== renderToken) return;
+
+      const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, W, H);
+
+      // Background
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, "#2D1B4E"); bg.addColorStop(1, "#1A0F30");
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(201,168,76,0.9)"; ctx.fillRect(W / 2 - 60, 150, 120, 4);
+
+      // Title
+      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#C9A84C"; ctx.font = "700 26px 'Nunito Sans', sans-serif";
+      ctx.fillText("W E L L R E A D   C O .", W / 2, 110);
+      ctx.fillStyle = "#F7F3FF"; ctx.font = "700 112px 'Playfair Display', serif";
+      ctx.fillText(String(selYear), W / 2, 268);
+      ctx.font = "italic 400 40px 'Playfair Display', serif"; ctx.fillStyle = "#D9CCF0";
+      const name = (profile?.displayName || "").trim();
+      ctx.fillText(name ? `${name}'s year in books` : "My year in books", W / 2, 330);
+
+      // Stats
+      let y = 380;
+      const st = computeStats(items);
+      const stats = chosenStats(items, st);
+      if (stats.length) {
+        const perRow = stats.length <= 4 ? stats.length : 3;
+        const rowsN = Math.ceil(stats.length / perRow);
+        const gap = 18, mx = 60, tileH = 128;
+        const tileW = (W - mx * 2 - gap * (perRow - 1)) / perRow;
+        stats.forEach((s, i) => {
+          const r = Math.floor(i / perRow), c = i % perRow;
+          const inRow = r === rowsN - 1 ? stats.length - r * perRow : perRow;
+          const rowW = inRow * tileW + (inRow - 1) * gap;
+          const x0 = (W - rowW) / 2 + c * (tileW + gap);
+          const ty = y + r * (tileH + gap);
+          ctx.fillStyle = "rgba(255,255,255,0.09)"; rr(ctx, x0, ty, tileW, tileH, 18); ctx.fill();
+          ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+          ctx.fillStyle = "#FFFFFF";
+          let fs = s.small ? 40 : 54;
+          ctx.font = `700 ${fs}px 'Playfair Display', serif`;
+          while (ctx.measureText(s.v).width > tileW - 24 && fs > 22) { fs -= 2; ctx.font = `700 ${fs}px 'Playfair Display', serif`; }
+          ctx.fillText(s.v, x0 + tileW / 2, ty + 70);
+          ctx.fillStyle = "#C9A84C"; ctx.font = "600 22px 'Nunito Sans', sans-serif";
+          ctx.fillText(s.l.toUpperCase(), x0 + tileW / 2, ty + 107);
+        });
+        y += rowsN * tileH + (rowsN - 1) * gap + 40;
+      } else y += 10;
+
+      // Covers
+      const footerH = 120, mx = 60;
+      const boxW = W - mx * 2, boxH = H - footerH - y - 10;
+      const showStars = document.getElementById("showStars").checked;
+      const n = items.length;
+      if (n) {
+        const gap = n > 60 ? 10 : 16;
+        const labelRatio = showStars ? 0.2 : 0;
+        const g = bestGrid(n, boxW, boxH, gap, labelRatio);
+        const cw = Math.floor(g.cw), ch = Math.floor(cw * 1.5), rowH = ch + (showStars ? cw * 0.2 : 0);
+        const gridH = g.rows * rowH + (g.rows - 1) * gap;
+        const top = y + Math.max(0, (boxH - gridH) / 2);
+        for (let i = 0; i < n; i++) {
+          const r = Math.floor(i / g.cols), c = i % g.cols;
+          const inRow = r === g.rows - 1 ? n - r * g.cols : g.cols;
+          const rowW = inRow * cw + (inRow - 1) * gap;
+          const x = (W - rowW) / 2 + c * (cw + gap);
+          const ty = top + r * (rowH + gap);
+          const it = items[i];
+          const img = it.book.coverURL ? await loadCover(it.book.coverURL) : null;
+          if (token !== renderToken) return;
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+          ctx.fillStyle = "#000"; rr(ctx, x, ty, cw, ch, Math.max(3, cw * 0.04)); ctx.fill();
+          ctx.restore();
+          if (img && img.naturalWidth) {
+            ctx.save(); rr(ctx, x, ty, cw, ch, Math.max(3, cw * 0.04)); ctx.clip();
+            const ar = img.naturalWidth / img.naturalHeight, dar = cw / ch;
+            let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+            if (ar > dar) { sw = sh * dar; sx = (img.naturalWidth - sw) / 2; } else { sh = sw / dar; sy = (img.naturalHeight - sh) / 2; }
+            ctx.drawImage(img, sx, sy, sw, sh, x, ty, cw, ch);
+            ctx.restore();
+          } else drawPlaceholder(ctx, x, ty, cw, ch, it.book);
+          if (showStars && it.rating) drawStars(ctx, it.rating, x + cw / 2, ty + ch + cw * 0.11, Math.min(cw * 0.15, 34));
+        }
+      } else {
+        ctx.fillStyle = "#D9CCF0"; ctx.font = "400 36px 'Nunito Sans', sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("No finished books yet.", W / 2, y + 120);
+      }
+
+      // Footer
+      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#C9A84C"; ctx.font = "700 30px 'Nunito Sans', sans-serif";
+      ctx.fillText("wellreadco.app", W / 2, H - 56);
+
+      document.getElementById("canvasWrap").style.display = "block";
+      status.style.display = "none";
+      document.getElementById("dlBtn").disabled = false;
+    }
+
+    // ── Export ───────────────────────────────────────────────
+    function downloadGraphic() {
+      const canvas = document.getElementById("cv");
+      const dataURL = canvas.toDataURL("image/png");
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+      if (isIOS) {
+        const win = window.open();
+        win.document.write(`<img src="${dataURL}" style="max-width:100%"><p style="font-family:sans-serif;text-align:center;color:#666;margin-top:1rem;">Long-press the image and tap "Save to Photos" to download.</p>`);
+        return;
+      }
+      const a = document.createElement("a");
+      a.download = `wellread-${selYear}-reads.png`; a.href = dataURL;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+
+    function shareGraphic() {
+      document.getElementById("cv").toBlob(async blob => {
+        const file = new File([blob], `wellread-${selYear}-reads.png`, { type: "image/png" });
+        try {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: `My ${selYear} reads` });
+        } catch (e) { /* cancelled */ }
+      }, "image/png");
+    }
+
+    window.onYearChange = onYearChange; window.downloadGraphic = downloadGraphic; window.shareGraphic = shareGraphic;
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }
+  </script>
+</body>
+</html>
