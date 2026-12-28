@@ -1098,7 +1098,7 @@
       let body;
       if (status === "accepted") body = `Thanks! Your update request for "${title}" was accepted${edited ? " (with some edits)" : ""}. The book's details have been updated.` + (reason ? ` Note from the admin: ${reason}` : "");
       else body = `Your update request for "${title}" wasn't applied. Reason: ${reason}`;
-      if (x.uid) await WR.createNotification(x.uid, { type: "book_update", title: status === "accepted" ? "Book update accepted" : "Book update request declined", body });
+      if (x.uid) await WR.createNotification(x.uid, { type: "book_update", linkedId: bookId, title: status === "accepted" ? "Book update accepted" : "Book update request declined", body });
       const left = (await ref.collection("submissions").get()).docs.filter(d => d.id !== x.id && (!d.data().status || d.data().status === "pending")).length;
       await ref.set(left ? { requestCount: left, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }
                          : { status: "resolved", requestCount: 0, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
