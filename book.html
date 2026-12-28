@@ -700,6 +700,8 @@
         return;
       }
 
+      syncCopyFromVerified();   // fire and forget
+
       // Save to Firestore if it only came from API
       if (!firestoreBook && apiBook) {
         WR.saveBookToDb(apiBook).catch(() => {});
@@ -739,6 +741,29 @@
         console.error("API fetch error:", e);
         return null;
       }
+    }
+
+    // Safety net behind the admin's instant update: if this book is admin-verified and the
+    // user's own copy differs, bring the copy in line.
+    async function syncCopyFromVerified() {
+      try {
+        const u = WR.getCurrentUser();
+        if (!u || !userBook || !userBook.id || !book || !book.adminVerified) return;
+        const author = Array.isArray(book.authors) ? book.authors.join(", ") : (book.author || "");
+        const want = {
+          title: book.title || "", author,
+          isbn: book.isbn13 || book.isbn10 || null,
+          coverURL: book.coverURL || null,
+          genres: book.genres || []
+        };
+        const same = userBook.title === want.title && userBook.author === want.author &&
+          (userBook.isbn || null) === want.isbn && (userBook.coverURL || null) === want.coverURL &&
+          JSON.stringify(userBook.genres || []) === JSON.stringify(want.genres);
+        if (same) return;
+        await WR.getDb().collection("users").doc(u.uid).collection("books").doc(userBook.id)
+          .set(want, { merge: true });
+        Object.assign(userBook, want);
+      } catch (e) { console.error("Verified sync error:", e); }
     }
 
     async function loadUserBook(bookId) {
@@ -1100,6 +1125,15 @@
       if (btn) { btn.textContent = "Refreshing..."; btn.disabled = true; }
 
       try {
+        // Admin-verified books are already correct: don't overwrite them from the web
+        const gSnap = await WR.getDb().collection("books").doc(bookId).get();
+        if (gSnap.exists && gSnap.data().adminVerified) {
+          book = { id: gSnap.id, ...gSnap.data() };
+          await syncCopyFromVerified();
+          renderPage();
+          WR.showToast("This book's details have been verified by WellRead Co. and are up to date. ✓", "success");
+          return;
+        }
         const fresh = await fetchFromAPI(bookId);
         if (!fresh) {
           WR.showToast("Couldn't find updated data for this book.", "error");
