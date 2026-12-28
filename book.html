@@ -1128,9 +1128,12 @@
         try {
           const u = WR.getCurrentUser();
           if (u && userBook) {
+            // Library, lists and share graphics read these from the user's own copy, so keep it in step
+            const mine = { genres: book.genres };
+            if (book.coverURL) mine.coverURL = book.coverURL;
             await WR.getDb().collection("users").doc(u.uid).collection("books").doc(bookId)
-              .set({ genres: book.genres }, { merge: true });
-            userBook.genres = book.genres;
+              .set(mine, { merge: true });
+            Object.assign(userBook, mine);
           }
         } catch (e) { console.error("Genre refresh save error:", e); }
 
