@@ -524,7 +524,7 @@
 
       // Rating stars
       const stars = session.rating
-        ? `<div class="card-stars">${"★".repeat(session.rating)}${"☆".repeat(5 - session.rating)}</div>`
+        ? `<div class="card-stars">${WR.starsInline(session.rating)}</div>`
         : "";
 
       // Dates
