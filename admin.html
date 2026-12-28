@@ -1012,15 +1012,18 @@
         return `<div class="rv-sub" id="rvSub${i}">
           <div style="display:flex;justify-content:space-between;gap:8px;"><strong style="color:var(--deep-plum);">${e(x.displayName || x.uid || "User")}</strong>
             <span style="font-size:12px;color:#8E849C;">${x.createdAt ? WR.formatRelativeTime(x.createdAt) : ""}</span></div>
+          ${x._edited ? '<div class="rv-note" style="background:#E3F1EA;border-color:#9DC4B0;color:#1A3D2E;">✏️ You edited this book while reviewing. Your changes are saved and live. This request is still open: add a note if you like, then mark it accepted or reject it.</div>' : ""}
           ${x.notes ? `<div style="margin:6px 0;font-size:13px;background:var(--lavender-mist);border-radius:8px;padding:7px 9px;color:var(--deep-plum);"><b>Notes:</b> ${e(x.notes)}</div>` : ""}
           ${rows ? `<table class="rv-tbl"><thead><tr><th></th><th>Current</th><th>Proposed</th></tr></thead><tbody>${rows}</tbody></table>` : '<div style="font-size:13px;color:#8E849C;margin:6px 0;">No field changes. Notes only.</div>'}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;">
-            ${rows ? `<button class="be-sm" style="background:#2E6B50;border-color:#2E6B50;color:#fff;" onclick="rvAccept(${i})">✓ Accept as-is</button>
+            ${x._edited ? `<button class="be-sm" style="background:#2E6B50;border-color:#2E6B50;color:#fff;" onclick="rvMarkEdited(${i})">✓ Mark accepted (with my edits)</button>
+            <button class="be-sm" onclick="rvEditFirst(${i})">✏️ Edit again</button>`
+            : rows ? `<button class="be-sm" style="background:#2E6B50;border-color:#2E6B50;color:#fff;" onclick="rvAccept(${i})">✓ Accept as-is</button>
             <button class="be-sm" onclick="rvEditFirst(${i})">✏️ Edit first</button>` : `<button class="be-sm" onclick="rvEditFirst(${i})">✏️ Edit book</button>`}
           </div>
           <label style="font-size:11px;font-weight:700;color:var(--terracotta);text-transform:uppercase;letter-spacing:.05em;">Reply / reject reason</label>
           <div class="rv-note">⚠️ Whatever you type here is sent to the user in their in-app notification. A reason is required to reject. On accept it is added as an optional note.</div>
-          <textarea class="rv-reason" id="rvReason${i}" maxlength="500" placeholder="e.g. The ISBN you submitted is for the paperback edition…"></textarea>
+          <textarea class="rv-reason" id="rvReason${i}" maxlength="500" placeholder="e.g. The ISBN you submitted is for the paperback edition…">${e(x._note || "")}</textarea>
           <div style="margin-top:8px;"><button class="be-sm" style="border-color:#B3261E;color:#B3261E;" onclick="rvReject(${i})">Reject</button></div>
         </div>`;
       }).join("");
@@ -1070,14 +1073,26 @@
       } catch (err) { console.error(err); WR.showToast("Couldn't reject: " + err.message, "error"); }
     }
 
+    function rvSaveNotes() {
+      rvSubs.forEach((x, i) => { const el = document.getElementById("rvReason" + i); if (el) x._note = el.value; });
+    }
+    async function rvMarkEdited(i) {
+      const x = rvSubs[i]; if (!x) return;
+      try {
+        await rvResolve(x, "accepted", document.getElementById("rvReason" + i).value.trim(), true);
+        WR.showToast("Request resolved and user notified.", "success");
+        await rvAfter(x);
+      } catch (err) { console.error(err); WR.showToast("Couldn't resolve: " + err.message, "error"); }
+    }
     function rvEditFirst(i) {
+      rvSaveNotes();
       const x = rvSubs[i]; if (!x) return;
       const merged = { ...rvBook };
       (x.changedFields || []).filter(k => RV_LABELS[k]).forEach(k => { merged[k] = x.proposed[k]; });
-      beReviewCtx = { sub: x, note: document.getElementById("rvReason" + i).value.trim() };
+      beReviewCtx = { sub: x };
       beBook = merged;
       document.getElementById("beHeading").textContent = "Review request";
-      document.getElementById("beSub").textContent = `Editing ${merged.title}. Saving applies your version and resolves ${x.displayName || "this user"}'s request as accepted.`;
+      document.getElementById("beSub").textContent = `Editing ${merged.title}. Saving applies your version, then returns you to the request so you can finish it.`;
       document.getElementById("beErr").style.display = "none";
       document.getElementById("beVerified").checked = true;
       beFill(merged);
@@ -1187,9 +1202,14 @@
       document.body.style.overflow = "hidden";
     }
     function closeBookEditor() {
-      beReviewCtx = null;
+      const back = beReviewCtx; beReviewCtx = null;
       document.getElementById("bookEditModal").classList.remove("open");
       document.body.style.overflow = "";
+      if (back) { // return to the request being reviewed
+        document.getElementById("reqReviewModal").classList.add("open");
+        document.body.style.overflow = "hidden";
+        renderReqReview();
+      }
     }
 
     async function beRefetch() {
@@ -1267,13 +1287,11 @@
 
         closeBookEditor();
         try { renderAdminBooks(); } catch (_) {}
-        if (ctx) {
-          try {
-            rvBookId = beBook.id; rvBook = beBook;
-            await rvResolve(ctx.sub, "accepted", ctx.note, true);
-            msg += " Request resolved and user notified.";
-            loadRequestQueue();
-          } catch (e2) { console.error(e2); msg += " (Couldn't resolve the request. Try again from the queue.)"; }
+        if (ctx) { // stay on the request: mark it edited and re-render it against the saved book
+          ctx.sub._edited = true;
+          rvBookId = beBook.id; rvBook = { ...beBook, id: beBook.id };
+          renderReqReview();
+          msg += " Back on the request. Finish it when ready.";
         }
         WR.showToast(msg, "success");
       } catch (e) {
