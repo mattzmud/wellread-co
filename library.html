@@ -179,6 +179,11 @@
     .badge-dnf     { background: #FCE8E8; color: #8B2020; }
     .badge-listened { background: #FEF3CD; color: #8B6914; }
     .card-stars { font-size: 14px; color: var(--warm-gold); margin-bottom: 6px; }
+    .rstars { position: relative; display: inline-block; line-height: 1; letter-spacing: 1px; white-space: nowrap; vertical-align: middle; }
+    .rstars-bg { color: #E4DDF0; }
+    .rstars-fg { position: absolute; left: 0; top: 0; overflow: hidden; color: var(--warm-gold); }
+    .card-stars { line-height: 1; }
+    .grid-book-stars { font-size: 12px; margin-top: 3px; text-align: center; }
     .card-actions { display: flex; gap: 8px; }
     .card-btn { font-family: 'Nunito Sans', sans-serif; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; transition: opacity 0.15s; }
     .card-btn:hover { opacity: 0.8; }
@@ -702,6 +707,24 @@
       }
     }
 
+    // The rating for a book: from the most recent session that has one (supports half stars)
+    function bookRating(b) {
+      let best = null, bestDate = "";
+      (b.readingSessions || []).forEach(s => {
+        const r = parseFloat(s.rating);
+        if (!(r > 0)) return;
+        const d = s.endDate || s.startDate || "";
+        if (best === null || d >= bestDate) { best = r; bestDate = d; }
+      });
+      return best;
+    }
+
+    function starsHTML(r) {
+      if (!(r > 0)) return "";
+      const pct = Math.max(0, Math.min(100, r / 5 * 100));
+      return `<span class="rstars" title="${r} of 5"><span class="rstars-bg">★★★★★</span><span class="rstars-fg" style="width:${pct}%">★★★★★</span></span>`;
+    }
+
     function buildGridCard(book) {
       const cover = book.coverURL
         ? `<img class="grid-cover-img" src="${WR.escapeHTML(book.coverURL)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
@@ -712,6 +735,7 @@
           ${cover}${ph}
           <div class="grid-book-title">${WR.escapeHTML(book.title || "")}</div>
           <div class="grid-book-author">${WR.escapeHTML(book.author || "")}</div>
+          ${bookRating(book) ? `<div class="grid-book-stars">${starsHTML(bookRating(book))}</div>` : ""}
         </a>`;
     }
 
@@ -734,6 +758,7 @@
               <div class="card-title">${WR.escapeHTML(book.title || "")}</div>
               <div class="card-author">${WR.escapeHTML(book.author || "")}</div>
               ${badges ? `<div class="card-badges">${badges}</div>` : ""}
+              ${bookRating(book) ? `<div class="card-stars" style="font-size:14px;margin-bottom:0;">${starsHTML(bookRating(book))}</div>` : ""}
             </div>
           </div>
         </a>`;
@@ -1131,7 +1156,7 @@
           const av = latestReadDate(a), bv = latestReadDate(b);
           return dir === "desc" ? bv.localeCompare(av) : av.localeCompare(bv);
         }
-        if (field === "rating") return dir === "desc" ? (sb.rating||0)-(sa.rating||0) : (sa.rating||0)-(sb.rating||0);
+        if (field === "rating") return dir === "desc" ? (bookRating(b)||0)-(bookRating(a)||0) : (bookRating(a)||0)-(bookRating(b)||0);
         if (field === "title")  { return WR.titleSortKey(a.title).localeCompare(WR.titleSortKey(b.title)); }
         return 0;
       });
@@ -1148,7 +1173,7 @@
         if (s.completed)             badges += `<span class="status-badge badge-read">Completed</span>`;
         if (s.dnf)                   badges += `<span class="status-badge badge-dnf">DNF</span>`;
         if (s.format === "listened") badges += `<span class="status-badge badge-listened">Audiobook</span>`;
-        const stars = s.rating ? "★".repeat(s.rating)+"☆".repeat(5-s.rating) : "";
+        const stars = starsHTML(bookRating(b));
         const metaItems = [];
         if (s.startDate) metaItems.push(`Started ${WR.formatDateInput(s.startDate)}`);
         if (s.endDate)   metaItems.push(`Finished ${WR.formatDateInput(s.endDate)}`);
