@@ -807,6 +807,7 @@ function getNotifIcon(type) {
     monthly_goal:    "🎯",
     app_admin:       "📢",
     book_lent:       "📚",
+    book_update:     "📖",
     message:         "✉️"
   };
   return icons[type] || "🔔";
