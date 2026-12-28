@@ -87,6 +87,7 @@
   <script>
     const W = 1080, H = 1920;
     let userBooks = [], profile = null, byYear = {}, selYear = null;
+    let coverCache = {};
     let pageCache = {};                 // bookId -> pageCount from the shared book record
     let imgCache  = {};                 // coverURL -> Promise<Image|null>
     let renderToken = 0;
@@ -152,11 +153,21 @@
         await Promise.all(need.slice(i, i + 10).map(async id => {
           try {
             const snap = await db.collection("books").doc(id).get();
-            const pc = snap.exists ? parseFloat(snap.data().pageCount) : NaN;
-            pageCache[id] = pc > 0 ? pc : null;
-          } catch (e) { pageCache[id] = null; }
+            const d = snap.exists ? snap.data() : {};
+            const pc = parseFloat(d.pageCount);
+            pageCache[id]  = pc > 0 ? pc : null;
+            coverCache[id] = d.coverURL || null;      // shared record's cover, used if your copy has none
+          } catch (e) { pageCache[id] = null; coverCache[id] = null; }
         }));
       }
+    }
+
+    // Your copy's cover first; if it is missing or won't load, the shared record's cover
+    async function coverFor(book) {
+      if (book.coverURL) { const im = await loadCover(book.coverURL); if (im) return im; }
+      const alt = coverCache[book.id];
+      if (alt && alt !== book.coverURL) return await loadCover(alt);
+      return null;
     }
 
     function computeStats(items) {
@@ -304,10 +315,9 @@
       status.style.display = "block"; status.textContent = "Building your graphic…";
 
       const items = sortedItems(byYear[selYear] || [], document.getElementById("sortSel").value);
-      const wantPages = document.querySelector('.stat-cb[value="pages"]').checked || document.querySelector('.stat-cb[value="longest"]').checked;
       await Promise.all([
         loadAllCovers(items),
-        wantPages ? loadPageCounts(items) : Promise.resolve(),
+        loadPageCounts(items),
         document.fonts.load("700 60px 'Playfair Display'"),
         document.fonts.load("700 30px 'Nunito Sans'"),
         document.fonts.load("400 30px 'Nunito Sans'")
@@ -380,7 +390,7 @@
           const x = (W - rowW) / 2 + c * (cw + gap);
           const ty = top + r * (rowH + gap);
           const it = items[i];
-          const img = it.book.coverURL ? await loadCover(it.book.coverURL) : null;
+          const img = await coverFor(it.book);
           if (token !== renderToken) return;
           ctx.save();
           ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
