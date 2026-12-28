@@ -908,6 +908,9 @@ function buildNotifModalFooter(notif) {
       `;
     case "club_event":
       return `<button class="wr-btn wr-btn-primary wr-btn-sm" onclick="dismissNotif('${notif.id}','Viewed');location.href='club.html?id=${notif.linkedId}'">View Club</button>`;
+    case "book_update":
+      return `<button class="wr-btn wr-btn-secondary wr-btn-sm" onclick="dismissNotif('${notif.id}','Dismissed');closeNotifModal()">Dismiss</button>
+        ${notif.linkedId ? `<button class="wr-btn wr-btn-primary wr-btn-sm" onclick="dismissNotif('${notif.id}','Viewed');location.href='book.html?id=${encodeURIComponent(notif.linkedId)}'">View Book</button>` : ""}`;
     default:
       return `<button class="wr-btn wr-btn-secondary wr-btn-sm" onclick="dismissNotif('${notif.id}','Dismissed');closeNotifModal()">Dismiss</button>`;
   }
