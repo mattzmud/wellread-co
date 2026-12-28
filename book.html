@@ -532,6 +532,55 @@
   </div>
 
   <!-- ── Reading Details Modal ── -->
+  <!-- ── Request Data Update Modal ── -->
+  <style>
+    #reqBookModal .rq-f { margin-bottom:12px; }
+    #reqBookModal label { display:block; font-size:12px; font-weight:600; margin-bottom:4px; color:var(--deep-plum); }
+    #reqBookModal input[type=text], #reqBookModal input[type=number], #reqBookModal textarea { width:100%; padding:10px 12px; border:1.5px solid var(--border); border-radius:8px; background:#fff; font-family:'Nunito Sans',sans-serif; font-size:16px; color:var(--deep-plum); box-sizing:border-box; }
+    #reqBookModal textarea { min-height:100px; resize:vertical; }
+    #reqBookModal .rq-row { display:flex; gap:10px; }
+    #reqBookModal .rq-row .rq-f { flex:1; min-width:0; }
+    #reqBookModal .rq-chip { padding:5px 10px; border-radius:99px; border:1.5px solid var(--border); background:#fff; font-size:12px; cursor:pointer; color:var(--deep-plum); font-family:'Nunito Sans',sans-serif; }
+    #reqBookModal .rq-chip.on { background:var(--amethyst); border-color:var(--amethyst); color:#FAF6EE; }
+    #reqBookModal .rq-sm { padding:8px 14px; border-radius:8px; border:1.5px solid var(--amethyst); background:transparent; color:var(--amethyst); font-size:13px; font-weight:600; cursor:pointer; font-family:'Nunito Sans',sans-serif; }
+    #reqBookModal .rq-locked { background:#F0EAF8; color:var(--terracotta); border-color:var(--border); }
+  </style>
+  <div class="modal-overlay" id="reqBookModal" onclick="if(event.target===this)closeReqModal()" style="display:none;position:fixed;inset:0;background:rgba(45,27,78,0.45);z-index:500;align-items:center;justify-content:center;padding:1.25rem;">
+    <div style="background:var(--aged-paper);border-radius:20px;padding:1.75rem;width:100%;max-width:480px;max-height:90vh;overflow-y:auto;box-shadow:0 8px 40px rgba(45,27,78,0.25);">
+      <h2 style="font-family:'Playfair Display',serif;font-size:20px;color:var(--deep-plum);margin-bottom:4px;">Request a data update</h2>
+      <p style="font-size:13px;color:var(--terracotta);margin-bottom:1rem;">Change anything that looks wrong or incomplete. We'll review it and update the book for everyone.</p>
+      <div id="rqErr" style="color:#B3261E;font-size:13px;margin-bottom:8px;display:none;"></div>
+      <div class="rq-f"><label>Title <span style="font-weight:400;">(locked)</span></label><input type="text" id="rqTitle" class="rq-locked" readonly></div>
+      <div class="rq-f"><label>ISBN <span style="font-weight:400;">(locked)</span></label><input type="text" id="rqIsbn" class="rq-locked" readonly></div>
+      <div class="rq-f"><label>Author(s) <span style="font-weight:400;color:var(--terracotta)">(comma-separated)</span></label><input type="text" id="rqAuthor" maxlength="300"></div>
+      <div class="rq-f"><label>Cover image</label>
+        <div style="display:flex;gap:14px;align-items:center;">
+          <div id="rqCoverPrev" style="width:68px;height:98px;border-radius:6px;background:linear-gradient(135deg,var(--amethyst),#4A2D7A);display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden;flex-shrink:0;">📖</div>
+          <div>
+            <button type="button" class="rq-sm" onclick="document.getElementById('rqCoverFile').click()">Upload new cover</button>
+            <button type="button" class="rq-sm" style="margin-left:6px" onclick="rqResetCover()">Reset</button>
+            <input type="file" id="rqCoverFile" accept="image/*" style="display:none" onchange="rqOnCover(this)">
+          </div>
+        </div>
+      </div>
+      <div class="rq-row">
+        <div class="rq-f"><label>Page count</label><input type="number" id="rqPages" min="1" inputmode="numeric"></div>
+        <div class="rq-f"><label>Published</label><input type="text" id="rqPublished" maxlength="20" placeholder="e.g. 2009"></div>
+      </div>
+      <div class="rq-row">
+        <div class="rq-f"><label>Publisher</label><input type="text" id="rqPublisher" maxlength="200"></div>
+        <div class="rq-f"><label>Series</label><input type="text" id="rqSeries" maxlength="200"></div>
+      </div>
+      <div class="rq-f"><label>Genres <span style="font-weight:400;color:var(--terracotta)">(up to 3)</span></label><div id="rqGenres" style="display:flex;flex-wrap:wrap;gap:6px;"></div></div>
+      <div class="rq-f"><label>Synopsis</label><textarea id="rqSynopsis" maxlength="8000"></textarea></div>
+      <div class="rq-f"><label>Other / general notes</label><textarea id="rqNotes" maxlength="2000" style="min-height:70px;" placeholder="Anything else we should know?"></textarea></div>
+      <div style="display:flex;gap:10px;margin-top:1rem;">
+        <button type="button" onclick="closeReqModal()" style="flex:1;padding:12px;border-radius:10px;border:1.5px solid var(--border);background:transparent;color:var(--deep-plum);font-size:15px;font-weight:600;cursor:pointer;font-family:'Nunito Sans',sans-serif;">Cancel</button>
+        <button type="button" id="rqSubmitBtn" onclick="submitReq()" style="flex:1;padding:12px;border-radius:10px;border:none;background:var(--amethyst);color:#FAF6EE;font-size:15px;font-weight:600;cursor:pointer;font-family:'Nunito Sans',sans-serif;">Submit request</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ── Edit Manual Book Modal ── -->
   <style>
     #editBookModal .ed-f { margin-bottom:12px; }
@@ -952,6 +1001,17 @@
 
         <!-- Lending section rendered separately after page load (only shown for owned books) -->
         <div id="lending-section"></div>
+
+        ${(!isManualBook() && !WR.isAdmin()) ? `
+        <div class="content-section" style="padding:1rem 1.25rem;background:var(--lavender-mist);border:1px dashed var(--border);">
+          <p id="reqCardText" style="font-size:13px;line-height:1.6;color:var(--deep-plum);">
+            <strong>Does the data for this book look incorrect or incomplete?</strong>
+            First, tap the <strong>Refresh Book Data</strong> button near the top of this page. If that doesn't fix it,
+            check that the ISBN of the book on this page matches the one you meant to log (different versions of the same book have different ISBNs).
+            If they match but the data is still incomplete or incorrect, submit a request for update by clicking
+            <a href="#" onclick="openReqModal();return false;" style="color:var(--amethyst);font-weight:700;">here</a>.
+          </p>
+        </div>` : ""}
       `;
     }
 
@@ -999,6 +1059,158 @@
       }
       return html + `<button class="action-btn btn-refresh" onclick="refreshBookData()" id="refreshBtn" title="Pull fresh metadata from Google Books / Open Library">🔄 Refresh Book Data</button>`;
     }
+
+    // ── Request a data update (non-manual books) ──────────────
+    let rqCover = null, rqGenres = [], rqOrig = null;
+
+    function rqSnapshot() {
+      return {
+        title: book.title || "",
+        authors: Array.isArray(book.authors) ? book.authors.slice() : (book.author ? String(book.author).split(",").map(a => a.trim()).filter(Boolean) : []),
+        isbn13: book.isbn13 || null, isbn10: book.isbn10 || null,
+        pageCount: book.pageCount || null,
+        publishedDate: book.publishedDate || "",
+        publisher: book.publisher || "",
+        seriesInfo: book.seriesInfo || null,
+        description: book.description || "",
+        genres: cleanGenres(book.categories, book.genres, book.title, book.description).slice(0, 3),
+        coverURL: book.coverURL || null
+      };
+    }
+
+    function rqRenderGenres() {
+      const box = document.getElementById("rqGenres");
+      const list = (WR.GENRE_LIST || []).filter(g => !["Fiction","Nonfiction","General"].includes(g));
+      const extras = rqGenres.filter(g => !list.includes(g));
+      box.innerHTML = [...list, ...extras].map(g => `<button type="button" class="rq-chip${rqGenres.includes(g) ? " on" : ""}" data-g="${WR.escapeHTML(g)}">${WR.escapeHTML(g)}</button>`).join("");
+      box.querySelectorAll(".rq-chip").forEach(b => b.onclick = () => {
+        const g = b.dataset.g, i = rqGenres.indexOf(g);
+        if (i >= 0) rqGenres.splice(i, 1);
+        else if (rqGenres.length < 3) rqGenres.push(g);
+        else { WR.showToast("Pick up to 3 genres.", "error"); return; }
+        rqRenderGenres();
+      });
+    }
+    function rqSetCover() {
+      document.getElementById("rqCoverPrev").innerHTML = rqCover ? `<img src="${WR.escapeHTML(rqCover)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : "📖";
+    }
+    function rqResetCover() { rqCover = rqOrig.coverURL; document.getElementById("rqCoverFile").value = ""; rqSetCover(); }
+    function rqOnCover(input) {
+      const file = input.files && input.files[0];
+      if (!file || !/^image\//.test(file.type)) { WR.showToast("Please choose an image file.", "error"); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+          rqCover = c.toDataURL("image/jpeg", 0.85); rqSetCover();
+        };
+        img.onerror = () => WR.showToast("Couldn't read that image.", "error");
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function openReqModal() {
+      rqOrig = rqSnapshot();
+      document.getElementById("rqTitle").value     = rqOrig.title;
+      document.getElementById("rqIsbn").value      = rqOrig.isbn13 || rqOrig.isbn10 || (book.bookId || book.id || "");
+      document.getElementById("rqAuthor").value    = rqOrig.authors.join(", ");
+      document.getElementById("rqPages").value     = rqOrig.pageCount || "";
+      document.getElementById("rqPublished").value = rqOrig.publishedDate;
+      document.getElementById("rqPublisher").value = rqOrig.publisher;
+      document.getElementById("rqSeries").value    = rqOrig.seriesInfo || "";
+      document.getElementById("rqSynopsis").value  = rqOrig.description;
+      document.getElementById("rqNotes").value     = "";
+      document.getElementById("rqErr").style.display = "none";
+      rqCover = rqOrig.coverURL; rqGenres = rqOrig.genres.slice();
+      rqRenderGenres(); rqSetCover();
+      document.getElementById("reqBookModal").style.display = "flex";
+      document.body.style.overflow = "hidden";
+    }
+    function closeReqModal() {
+      document.getElementById("reqBookModal").style.display = "none";
+      document.body.style.overflow = "";
+    }
+
+    async function submitReq() {
+      const err = document.getElementById("rqErr");
+      const fail = m => { err.textContent = m; err.style.display = "block"; };
+      const authors = document.getElementById("rqAuthor").value.split(",").map(a => a.trim()).filter(Boolean);
+      if (!authors.length) return fail("Please enter at least one author.");
+      const pagesRaw = document.getElementById("rqPages").value.trim();
+      const pages = pagesRaw ? Math.round(parseFloat(pagesRaw)) : null;
+      if (pagesRaw && !(pages > 0)) return fail("Page count must be a positive number.");
+
+      const proposed = {
+        title: rqOrig.title, authors,
+        isbn13: rqOrig.isbn13, isbn10: rqOrig.isbn10,
+        pageCount: pages,
+        publishedDate: document.getElementById("rqPublished").value.trim(),
+        publisher: document.getElementById("rqPublisher").value.trim(),
+        seriesInfo: document.getElementById("rqSeries").value.trim() || null,
+        description: document.getElementById("rqSynopsis").value.trim(),
+        genres: rqGenres.slice(),
+        coverURL: rqCover || null
+      };
+      const notes = document.getElementById("rqNotes").value.trim();
+      const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const changed = ["authors","pageCount","publishedDate","publisher","seriesInfo","description","genres","coverURL"]
+        .filter(k => !same(proposed[k], rqOrig[k]));
+      if (!changed.length && !notes) return fail("Change at least one field or add a note before submitting.");
+
+      const btn = document.getElementById("rqSubmitBtn");
+      btn.disabled = true; btn.textContent = "Submitting…";
+      try {
+        const user = WR.getCurrentUser();
+        const db   = WR.getDb();
+        const id   = book.bookId || book.id;
+        const isbn = rqOrig.isbn13 || rqOrig.isbn10 || id;
+        let who = user.displayName || "A reader";
+        try {
+          const me = await db.collection("users").doc(user.uid).get();
+          if (me.exists && me.data().displayName) who = me.data().displayName;
+        } catch (e) { /* keep fallback */ }
+        const reqRef = db.collection("bookEditRequests").doc(id);
+
+        // 1) the submission itself
+        await reqRef.collection("submissions").add({
+          uid: user.uid, displayName: who, bookId: id, isbn, title: rqOrig.title,
+          original: rqOrig, proposed, changedFields: changed, notes, status: "pending",
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        // 2) the one-record-per-book summary the admin queue lists
+        await reqRef.set({
+          bookId: id, isbn, title: rqOrig.title, status: "pending",
+          requestCount: firebase.firestore.FieldValue.increment(1),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        // 3) email the admin inbox (best effort)
+        try {
+          const idToken = await user.getIdToken();
+          await fetch(WORKER_URL, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "send_book_edit_request_email", idToken, bookId: id, title: rqOrig.title, isbn, requesterName: who, changedFields: changed, notes })
+          });
+        } catch (e) { console.error("Request email error:", e); }
+
+        closeReqModal();
+        const t = document.getElementById("reqCardText");
+        if (t) t.innerHTML = "<strong>Thank you!</strong> Your update request was submitted. We'll review it and let you know the outcome.";
+        WR.showToast("Request submitted. Thank you! ✓", "success");
+      } catch (e) {
+        console.error("Request submit error:", e);
+        fail("Couldn't submit your request. Please try again.");
+      } finally {
+        btn.disabled = false; btn.textContent = "Submit request";
+      }
+    }
+    window.openReqModal = openReqModal; window.closeReqModal = closeReqModal; window.submitReq = submitReq;
+    window.rqOnCover = rqOnCover; window.rqResetCover = rqResetCover;
 
     // ── Edit manually-added book ──────────────────────────────
     let edCover = null, edGenres = [];
