@@ -731,7 +731,7 @@
             <div class="recent-list">
               ${recentlyFinished.map(b => {
                 const s     = b.readingSessions?.[0] || {};
-                const stars = s.rating ? "★".repeat(s.rating) + "☆".repeat(5 - s.rating) : "";
+                const stars = s.rating ? WR.starsInline(s.rating) : "";
                 return `
                   <a class="recent-item" href="book.html?id=${encodeURIComponent(b.id)}">
                     ${b.coverURL
@@ -1141,7 +1141,7 @@
           const cover = book.coverURL
             ? `<img src="${WR.escapeHTML(book.coverURL)}" alt="" loading="lazy" style="width:36px;height:54px;object-fit:cover;border-radius:4px;flex-shrink:0;background:#F0EAF8;">`
             : `<div style="width:36px;height:54px;border-radius:4px;flex-shrink:0;background:linear-gradient(135deg,var(--amethyst),#4A2D7A);"></div>`;
-          const stars = rating ? `<span style="color:var(--warm-gold);margin-left:6px;">${"★".repeat(Math.round(rating))}</span>` : "";
+          const stars = rating ? `<span style="color:var(--warm-gold);margin-left:6px;">${WR.starsInline(rating)}</span>` : "";
           return `<a href="book.html?id=${encodeURIComponent(book.id)}" style="display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);text-decoration:none;color:inherit;">
             ${cover}
             <div style="min-width:0;">
