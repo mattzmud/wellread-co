@@ -1131,7 +1131,9 @@
             // Library, lists and share graphics read these from the user's own copy, so keep it in step
             const mine = { genres: book.genres };
             if (book.coverURL) mine.coverURL = book.coverURL;
-            await WR.getDb().collection("users").doc(u.uid).collection("books").doc(bookId)
+            // Write to the exact record the page loaded (its id can differ from the shared book's id)
+            const myDocId = userBook.id || new URLSearchParams(location.search).get("id") || bookId;
+            await WR.getDb().collection("users").doc(u.uid).collection("books").doc(myDocId)
               .set(mine, { merge: true });
             Object.assign(userBook, mine);
           }
