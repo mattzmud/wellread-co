@@ -5,7 +5,7 @@
 
 // ⚠️ Bump this version number every time you deploy changes.
 // This forces the old cache to be cleared and fresh files fetched.
-const CACHE_NAME    = "wellread-v70";
+const CACHE_NAME    = "wellread-v71";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -98,7 +98,8 @@ self.addEventListener("fetch", (event) => {
 
   if (isHtml || isCommonJs) {
     event.respondWith(
-      fetch(request)
+      // "no-cache" = revalidate with the server, so GitHub Pages' 10-minute HTTP cache can't serve a stale copy
+      fetch(request, { cache: "no-cache" })
         .then((res) => {
           const clone = res.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(request, clone));
@@ -165,4 +166,4 @@ self.addEventListener("notificationclick", (event) => {
       if (clients.openWindow) return clients.openWindow(url);
     })
   );
-});
+}); 
