@@ -766,6 +766,7 @@
       renderPage();
       WR.initStarPicker("myStarPicker");
       renderLendingSection();
+      rqCheckPending();
     });
 
     // ── Data Loaders ──────────────────────────────────────────
@@ -1004,13 +1005,7 @@
 
         ${(!isManualBook() && !WR.isAdmin()) ? `
         <div class="content-section" style="padding:1rem 1.25rem;background:var(--lavender-mist);border:1px dashed var(--border);">
-          <p id="reqCardText" style="font-size:13px;line-height:1.6;color:var(--deep-plum);">
-            <strong>Does the data for this book look incorrect or incomplete?</strong>
-            First, tap the <strong>Refresh Book Data</strong> button near the top of this page. If that doesn't fix it,
-            check that the ISBN of the book on this page matches the one you meant to log (different versions of the same book have different ISBNs).
-            If they match but the data is still incomplete or incorrect, submit a request for update by clicking
-            <a href="#" onclick="openReqModal();return false;" style="color:var(--amethyst);font-weight:700;">here</a>.
-          </p>
+          <p id="reqCardText" style="font-size:13px;line-height:1.6;color:var(--deep-plum);">${rqCardInner()}</p>
         </div>` : ""}
       `;
     }
@@ -1061,7 +1056,32 @@
     }
 
     // ── Request a data update (non-manual books) ──────────────
-    let rqCover = null, rqGenres = [], rqOrig = null;
+    let rqCover = null, rqGenres = [], rqOrig = null, rqPending = false;
+
+    function rqCardInner() {
+      if (rqPending) return `<strong>⏳ Update request pending review.</strong> Thanks! You've already submitted a data update request for this book. We'll notify you once it has been reviewed. You can send another after that.`;
+      return `<strong>Does the data for this book look incorrect or incomplete?</strong>
+            First, tap the <strong>Refresh Book Data</strong> button near the top of this page. If that doesn't fix it,
+            check that the ISBN of the book on this page matches the one you meant to log (different versions of the same book have different ISBNs).
+            If they match but the data is still incomplete or incorrect, submit a request for update by clicking
+            <a href="#" onclick="openReqModal();return false;" style="color:var(--amethyst);font-weight:700;">here</a>.`;
+    }
+    function rqSetPending(v) {
+      rqPending = v;
+      const t = document.getElementById("reqCardText");
+      if (t) t.innerHTML = rqCardInner();
+    }
+    // Has this user already got an unresolved request for this book? (own submissions only; the summary doc is admin-read)
+    async function rqCheckPending() {
+      try {
+        const me = WR.getCurrentUser(), id = book.bookId || book.id;
+        if (!me || !id || isManualBook() || WR.isAdmin()) return;
+        const snap = await WR.getDb().collection("bookEditRequests").doc(id).collection("submissions").where("uid", "==", me.uid).get();
+        const pending = snap.docs.some(d => { const st = d.data().status; return !st || st === "pending"; });
+        if (pending !== rqPending) rqSetPending(pending);
+      } catch (e) { console.error("Pending check error:", e); }
+    }
+    window.rqCheckPending = rqCheckPending;
 
     function rqSnapshot() {
       return {
@@ -1115,6 +1135,7 @@
     }
 
     function openReqModal() {
+      if (rqPending) { WR.showToast("You already have a request pending review for this book.", "error"); return; }
       rqOrig = rqSnapshot();
       document.getElementById("rqTitle").value     = rqOrig.title;
       document.getElementById("rqIsbn").value      = rqOrig.isbn13 || rqOrig.isbn10 || (book.bookId || book.id || "");
@@ -1162,6 +1183,7 @@
         .filter(k => !same(proposed[k], rqOrig[k]));
       if (!changed.length && !notes) return fail("Change at least one field or add a note before submitting.");
 
+      if (rqPending) return fail("You already have a request pending review for this book.");
       const btn = document.getElementById("rqSubmitBtn");
       btn.disabled = true; btn.textContent = "Submitting…";
       try {
@@ -1199,8 +1221,7 @@
         } catch (e) { console.error("Request email error:", e); }
 
         closeReqModal();
-        const t = document.getElementById("reqCardText");
-        if (t) t.innerHTML = "<strong>Thank you!</strong> Your update request was submitted. We'll review it and let you know the outcome.";
+        rqSetPending(true);
         WR.showToast("Request submitted. Thank you! ✓", "success");
       } catch (e) {
         console.error("Request submit error:", e);
