@@ -811,6 +811,14 @@
         ? book.authors.join(", ")
         : (book.author || "Unknown Author");
 
+      // One link per author; with 2+ authors, a small link to search for them together
+      const authorList = (Array.isArray(book.authors) && book.authors.length
+        ? book.authors : String(authors).split(",")).map(a => String(a).trim()).filter(Boolean);
+      const aLink = n => `<a href="search.html?author=${encodeURIComponent(n)}" style="color:inherit;text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.4);cursor:pointer;" title="Search for more books by ${WR.escapeHTML(n)}">${WR.escapeHTML(n)}</a>`;
+      const authorLinksHTML = (authorList.length ? authorList : [authors]).map(aLink).join(", ")
+        + (authorList.length > 1
+          ? ` <a href="search.html?authors=${encodeURIComponent(authorList.join("|"))}" style="font-size:12px;color:inherit;opacity:0.75;margin-left:6px;white-space:nowrap;text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.4);" title="Search for books written together by ${WR.escapeHTML(authorList.join(" and "))}">🔍 together</a>` : "");
+
       const avgRating    = book.averageRating ? Math.round(book.averageRating * 10) / 10 : null;
       const ratingsCount = book.ratingsCount  || 0;
 
@@ -878,7 +886,7 @@
           <div class="book-meta-col">
             ${clubBadgesHTML}
             <h1 class="book-title-large">${WR.escapeHTML(book.title || "Unknown Title")}</h1>
-            <p class="book-author-large">by <a href="search.html?author=${encodeURIComponent(authors)}" style="color:inherit;text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.4);cursor:pointer;" title="Search for more books by ${WR.escapeHTML(authors)}">${WR.escapeHTML(authors)}</a></p>
+            <p class="book-author-large">by ${authorLinksHTML}</p>
             ${book.seriesInfo ? `<p style="font-size:13px;color:rgba(255,255,255,0.7);margin-top:4px;">📚 ${WR.escapeHTML(book.seriesInfo)}</p>` : ""}
             ${(() => {
               const genres = cleanGenres(book.categories, book.genres, book.title, book.description);
