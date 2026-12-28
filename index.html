@@ -900,8 +900,9 @@
         <p class="goal-modal-desc" id="annualBooksDesc" style="margin-bottom:0;"></p>
       </div>
       <div class="annual-books-list" id="annualBooksList"></div>
-      <div class="annual-books-foot">
-        <button class="goal-btn goal-btn-cancel" style="width:100%;" onclick="closeAnnualBooksModal()">Close</button>
+      <div class="annual-books-foot" style="display:flex;gap:8px;">
+        <button class="goal-btn" style="flex:1;background:var(--amethyst);color:#FAF6EE;border:none;" onclick="location.href='share-year.html?year='+new Date().getFullYear()">📸 Share my year</button>
+        <button class="goal-btn goal-btn-cancel" style="flex:1;" onclick="closeAnnualBooksModal()">Close</button>
       </div>
     </div>
   </div>
@@ -1010,6 +1011,7 @@
 
         // Check if we need to snapshot last month's goal result
         await checkMonthEnd();
+        await syncAnnualGoals();
         renderGoalCard();
         renderAnnualGoalCard();
       } catch (e) {
@@ -1035,13 +1037,7 @@
 
     function countBooksReadThisYear() {
       const year = new Date().getFullYear();
-      let count  = 0;
-      allBooks.forEach(b => {
-        (b.readingSessions || []).forEach(s => {
-          if (s.completed && s.endDate && new Date(s.endDate + "T12:00:00").getFullYear() === year) count++;
-        });
-      });
-      return count;
+      return (WR.getBooksReadByYear(allBooks)[year] || []).length;   // a reread in the same year counts once
     }
 
     function countBooksReadThisMonth() {
@@ -1049,6 +1045,22 @@
     }
 
     // When user logs in during a new month, snapshot last month's result
+    // Keep a per-year record of annual goals so past years survive when a new goal is set
+    async function syncAnnualGoals() {
+      const ag = profile?.annualGoal;
+      if (!ag?.year || !ag.target) return;
+      const year      = ag.year;
+      const booksRead = (WR.getBooksReadByYear(allBooks)[year] || []).length;
+      const prev      = profile.annualGoals?.[year];
+      if (prev && prev.target === ag.target && prev.booksRead === booksRead) return;
+      const entry = { year, target: ag.target, booksRead, met: booksRead >= ag.target, surpassed: booksRead > ag.target };
+      try {
+        await WR.getDb().collection("users").doc(WR.getCurrentUser().uid)
+          .set({ annualGoals: { [year]: entry } }, { merge: true });
+        profile.annualGoals = { ...(profile.annualGoals || {}), [year]: entry };
+      } catch (e) { console.error("Annual goal sync error:", e); }
+    }
+
     async function checkMonthEnd() {
       const user      = WR.getCurrentUser();
       const thisMonth = getMonthKey();
@@ -1182,16 +1194,7 @@
 
     function getBooksReadThisYear() {
       const year = new Date().getFullYear();
-      const out  = [];
-      allBooks.forEach(b => {
-        (b.readingSessions || []).forEach(s => {
-          if (s.completed && s.endDate && new Date(s.endDate + "T12:00:00").getFullYear() === year) {
-            out.push({ book: b, endDate: s.endDate });
-          }
-        });
-      });
-      out.sort((a, b) => b.endDate.localeCompare(a.endDate));
-      return out;
+      return (WR.getBooksReadByYear(allBooks)[year] || []).map(x => ({ book: x.book, endDate: x.endDate }));
     }
 
     function openAnnualBooksModal() {
@@ -1245,10 +1248,11 @@
 
       try {
         await WR.getDb().collection("users").doc(user.uid).set(
-          { annualGoal },
+          { annualGoal, annualGoals: { [thisYear]: annualGoal } },
           { merge: true }
         );
         profile.annualGoal = annualGoal;
+        profile.annualGoals = { ...(profile.annualGoals || {}), [thisYear]: annualGoal };
         closeAnnualGoalModal();
         renderAnnualGoalCard();
         WR.showToast("Annual goal saved! 📅", "success");
