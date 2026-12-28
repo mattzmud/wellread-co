@@ -307,12 +307,15 @@
     #bookEditModal .be-row .be-f { flex:1; min-width:0; }
     #bookEditModal .be-chip { padding:5px 10px; border-radius:99px; border:1.5px solid var(--border); background:#fff; font-size:12px; cursor:pointer; color:var(--deep-plum); font-family:'Nunito Sans',sans-serif; }
     #bookEditModal .be-chip.on { background:var(--amethyst); border-color:var(--amethyst); color:#FAF6EE; }
-    #bookEditModal .be-sm { padding:7px 12px; border-radius:8px; border:1.5px solid var(--amethyst); background:transparent; color:var(--amethyst); font-size:12px; font-weight:700; cursor:pointer; font-family:'Nunito Sans',sans-serif; }
+    .be-sm { padding:7px 12px; border-radius:8px; border:1.5px solid var(--amethyst); background:transparent; color:var(--amethyst); font-size:12px; font-weight:700; cursor:pointer; font-family:'Nunito Sans',sans-serif; }
     #bookEditModal .be-verify { background:#E3F1EA; border:1px solid #9DC4B0; border-radius:10px; padding:10px 12px; font-size:13px; color:#1A3D2E; display:flex; gap:10px; align-items:flex-start; }
     #bookEditModal .be-verify input { margin-top:3px; width:17px; height:17px; accent-color:#2E6B50; flex-shrink:0; }
     #bookEditModal .be-err { color:#B3261E; font-size:13px; margin-bottom:8px; display:none; }
     .be-badge { font-size:10px; font-weight:700; padding:2px 7px; border-radius:10px; background:#E3F1EA; color:#1A3D2E; border:1px solid #9DC4B0; white-space:nowrap; }
   </style>
+  <div class="modal-overlay" id="bookInfoModal" onclick="if(event.target===this)closeBookInfo()">
+    <div style="background:var(--aged-paper);border-radius:20px;padding:1.5rem;width:100%;max-width:600px;max-height:92vh;overflow-y:auto;box-shadow:0 8px 40px rgba(45,27,78,0.25);margin:1rem;" id="bookInfoBox"></div>
+  </div>
   <div class="modal-overlay" id="bookEditModal" onclick="if(event.target===this)closeBookEditor()">
     <div class="be-box">
       <h2 id="beHeading">Edit Book</h2>
@@ -761,10 +764,14 @@
             <select id="adminBookFilter" onchange="renderAdminBooks()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;font-family:'Nunito Sans',sans-serif;background:#fff;">
               <option value="all">All books</option><option value="verified">Verified</option><option value="unverified">Not verified</option>
             </select>
+            <select id="adminBookSort" onchange="renderAdminBooks()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;font-family:'Nunito Sans',sans-serif;background:#fff;">
+              <option value="title">Sort: Title</option><option value="users">Sort: Most in libraries</option>
+            </select>
             <span id="adminBookCount" style="align-self:center;font-size:12px;color:var(--terracotta);"></span>
           </div>
           <div id="adminBookTable"></div>`;
         renderAdminBooks();
+        loadBookUserCounts();          // fills in the "In libraries" column when ready
       } catch (e) {
         container.innerHTML = `<p style="padding:2rem;color:var(--terracotta);">Error loading books: ${WR.escapeHTML(e.message)}</p>`;
       }
@@ -772,31 +779,149 @@
 
     function adminBookAuthor(b) { return Array.isArray(b.authors) && b.authors.length ? b.authors.join(", ") : (b.author || ""); }
 
+    // ── Who has each book (one read per user-book record; loaded once, then cached) ──
+    let adminBookUsers = null;      // bookId -> [{ uid, inLibrary, onReadList, onTBR, onWishlist, finished }]
+    let adminUserNames = {};        // uid -> display name / email
+
+    async function loadBookUserCounts(force) {
+      if (adminBookUsers && !force) return;
+      try {
+        const [bSnap, uSnap] = await Promise.all([
+          WR.getDb().collectionGroup("books").get(),
+          WR.getDb().collection("users").get()
+        ]);
+        const map = {};
+        bSnap.docs.forEach(d => {
+          const parent = d.ref.parent.parent;           // null for the shared /books collection
+          if (!parent) return;
+          const x = d.data();
+          (map[d.id] = map[d.id] || []).push({
+            uid: parent.id, inLibrary: !!x.inLibrary, onReadList: !!x.onReadList, onTBR: !!x.onTBR, onWishlist: !!x.onWishlist,
+            finished: (x.readingSessions || []).some(r => r.completed)
+          });
+        });
+        adminBookUsers = map;
+        adminUserNames = {};
+        uSnap.docs.forEach(d => { const u = d.data(); adminUserNames[d.id] = u.displayName || u.email || d.id; });
+      } catch (e) {
+        console.error("Book user counts error:", e);
+        adminBookUsers = {};
+        WR.showToast("Couldn't load user counts: " + e.message, "error");
+      }
+      if (document.getElementById("adminBookTable")) renderAdminBooks();
+    }
+
+    function libCount(id) { return adminBookUsers ? (adminBookUsers[id] || []).filter(u => u.inLibrary).length : null; }
+    function anyCount(id) { return adminBookUsers ? (adminBookUsers[id] || []).length : null; }
+
     function renderAdminBooks() {
       const q = (document.getElementById("adminBookSearch")?.value || "").toLowerCase().replace(/[-\s]/g, " ").trim();
       const f = document.getElementById("adminBookFilter")?.value || "all";
-      const list = adminBooks.filter(b => {
+      const sort = document.getElementById("adminBookSort")?.value || "title";
+      let list = adminBooks.filter(b => {
         if (f === "verified" && !b.adminVerified) return false;
         if (f === "unverified" && b.adminVerified) return false;
         if (!q) return true;
         const hay = `${b.title || ""} ${adminBookAuthor(b)} ${b.isbn13 || ""} ${b.isbn10 || ""} ${b.id}`.toLowerCase();
         return q.split(/\s+/).every(t => hay.includes(t.replace(/-/g, "")));
       });
+      if (sort === "users" && adminBookUsers) list = [...list].sort((a, b) => libCount(b.id) - libCount(a.id) || (a.title || "").localeCompare(b.title || ""));
       document.getElementById("adminBookCount").textContent = `${list.length} of ${adminBooks.length}`;
       document.getElementById("adminBookTable").innerHTML = list.length ? `
         <table class="users-table">
-          <thead><tr><th>Title</th><th>Author</th><th>ISBN</th><th></th></tr></thead>
+          <thead><tr><th>Title</th><th>Author</th><th>ISBN</th><th title="Users who have it in their library">In libraries</th><th></th></tr></thead>
           <tbody>
-            ${list.slice(0, 300).map(b => `
+            ${list.slice(0, 300).map(b => {
+              const idEsc = WR.escapeHTML(b.id).replace(/'/g, "");
+              const n = libCount(b.id), any = anyCount(b.id);
+              return `
               <tr>
-                <td style="font-weight:600;max-width:260px;"><a href="book.html?id=${encodeURIComponent(b.id)}" style="color:inherit;text-decoration:none;">${WR.escapeHTML(b.title || "—")}</a> ${b.adminVerified ? '<span class="be-badge">✓ Verified</span>' : ""}${b.manual ? ' <span style="font-size:10px;color:#BDB5CC;">manual</span>' : ""}</td>
+                <td style="font-weight:600;max-width:260px;cursor:pointer;" onclick="openBookInfo('${idEsc}')">${WR.escapeHTML(b.title || "—")} ${b.adminVerified ? '<span class="be-badge">✓ Verified</span>' : ""}${b.manual ? ' <span style="font-size:10px;color:#BDB5CC;">manual</span>' : ""}</td>
                 <td style="color:var(--terracotta);">${WR.escapeHTML(adminBookAuthor(b) || "—")}</td>
                 <td style="font-size:11px;color:#BDB5CC;font-family:monospace;">${WR.escapeHTML(b.isbn13 || b.isbn10 || b.id.slice(0, 12))}</td>
-                <td><button class="be-sm" style="padding:5px 12px;border-radius:8px;border:1.5px solid var(--amethyst);background:transparent;color:var(--amethyst);font-size:12px;font-weight:700;cursor:pointer;" onclick="openBookEditor('${WR.escapeHTML(b.id).replace(/'/g, "")}')">Edit</button></td>
-              </tr>`).join("")}
+                <td style="text-align:center;">${n === null ? '<span style="color:#BDB5CC;">…</span>'
+                  : `<a href="#" onclick="openBookInfo('${idEsc}', true);return false;" style="font-weight:700;color:var(--amethyst);text-decoration:none;" title="${any} user${any === 1 ? "" : "s"} have this book in any list">${n}</a>`}</td>
+                <td style="white-space:nowrap;"><button style="padding:5px 12px;border-radius:8px;border:1.5px solid var(--border);background:#fff;color:var(--deep-plum);font-size:12px;font-weight:700;cursor:pointer;" onclick="openBookInfo('${idEsc}')">Details</button>
+                  <button style="padding:5px 12px;border-radius:8px;border:1.5px solid var(--amethyst);background:transparent;color:var(--amethyst);font-size:12px;font-weight:700;cursor:pointer;margin-left:4px;" onclick="openBookEditor('${idEsc}')">Edit</button></td>
+              </tr>`; }).join("")}
           </tbody>
         </table>${list.length > 300 ? `<p style="padding:10px;font-size:12px;color:var(--terracotta);">Showing the first 300. Narrow the search to see more.</p>` : ""}`
         : `<p style="padding:2rem;text-align:center;color:var(--terracotta);font-size:14px;">No matches.</p>`;
+    }
+
+    // ── Book details modal ────────────────────────────────────
+    async function openBookInfo(id, showUsers) {
+      const b = adminBooks.find(x => x.id === id);
+      if (!b) return;
+      const box = document.getElementById("bookInfoBox");
+      const row = (l, v) => `<div style="margin-bottom:8px;"><div style="font-size:11px;font-weight:700;color:var(--amethyst);text-transform:uppercase;letter-spacing:.05em;">${l}</div><div style="font-size:14px;color:var(--deep-plum);word-break:break-word;">${v || '<span style="color:#BDB5CC;">—</span>'}</div></div>`;
+      const e = WR.escapeHTML;
+      box.innerHTML = `
+        <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:1rem;">
+          ${b.coverURL ? `<img src="${e(b.coverURL)}" alt="" style="width:80px;height:120px;object-fit:cover;border-radius:6px;box-shadow:1px 2px 8px rgba(45,27,78,0.2);flex-shrink:0;">`
+            : `<div style="width:80px;height:120px;border-radius:6px;background:linear-gradient(135deg,var(--amethyst),#4A2D7A);display:flex;align-items:center;justify-content:center;font-size:28px;flex-shrink:0;">📖</div>`}
+          <div style="min-width:0;">
+            <h2 style="font-family:'Playfair Display',serif;font-size:20px;color:var(--deep-plum);margin-bottom:2px;">${e(b.title || "Untitled")}</h2>
+            <div style="font-size:14px;color:var(--terracotta);margin-bottom:6px;">${e(adminBookAuthor(b) || "Unknown author")}</div>
+            ${b.adminVerified ? '<span class="be-badge">✓ Verified</span>' : '<span style="font-size:11px;color:#BDB5CC;">Not verified</span>'}
+            ${b.manual ? ' <span style="font-size:11px;color:#BDB5CC;">· manually entered</span>' : ""}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1rem;">
+          <button class="be-sm" style="background:var(--amethyst);color:#FAF6EE;" onclick="closeBookInfo();openBookEditor('${e(b.id).replace(/'/g, "")}')">✏️ Edit</button>
+          <a class="be-sm" href="book.html?id=${encodeURIComponent(b.id)}" target="_blank" style="text-decoration:none;display:inline-block;">🔗 Public page</a>
+          <span style="flex:1"></span>
+          <button class="be-sm" style="border-color:var(--border);color:var(--deep-plum);" onclick="closeBookInfo()">Close</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 16px;">
+          ${row("ISBN-13", e(b.isbn13 || ""))}${row("ISBN-10", e(b.isbn10 || ""))}
+          ${row("Pages", b.pageCount ? e(String(b.pageCount)) : "")}${row("Published", e(b.publishedDate || ""))}
+          ${row("Publisher", e(b.publisher || ""))}${row("Series", e(b.seriesInfo || ""))}
+        </div>
+        ${row("Genres", (b.genres || []).map(g => e(g)).join(", "))}
+        ${row("Synopsis", b.description ? `<div style="max-height:130px;overflow-y:auto;font-size:13px;line-height:1.6;">${e(b.description)}</div>` : "")}
+        ${row("Record ID", `<span style="font-family:monospace;font-size:12px;">${e(b.id)}</span>`)}
+
+        <h3 style="font-family:'Playfair Display',serif;font-size:16px;margin:1rem 0 .5rem;color:var(--deep-plum);">Update requests</h3>
+        <div id="biRequests" style="font-size:13px;color:var(--terracotta);">Loading…</div>
+
+        <h3 style="font-family:'Playfair Display',serif;font-size:16px;margin:1rem 0 .5rem;color:var(--deep-plum);">Users with this book</h3>
+        <div id="biUsers" style="font-size:13px;color:var(--terracotta);">Loading…</div>`;
+      document.getElementById("bookInfoModal").classList.add("open");
+      document.body.style.overflow = "hidden";
+
+      // Requests (collection is created by user submissions; may not exist yet)
+      (async () => {
+        const el = document.getElementById("biRequests");
+        try {
+          const rSnap = await WR.getDb().collection("bookEditRequests").doc(b.id).get();
+          if (!rSnap.exists || rSnap.data().status !== "pending") { el.textContent = "No open requests."; return; }
+          const subs = await WR.getDb().collection("bookEditRequests").doc(b.id).collection("submissions").get();
+          const items = subs.docs.map(d => d.data()).filter(x => !x.status || x.status === "pending");
+          el.innerHTML = `<div style="margin-bottom:6px;font-weight:700;color:var(--deep-plum);">${items.length || rSnap.data().requestCount} open request${(items.length || rSnap.data().requestCount) === 1 ? "" : "s"}</div>` +
+            items.map(x => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px;background:#fff;"><div style="font-size:12px;color:#BDB5CC;">${e(x.displayName || x.uid || "")}</div>${x.notes ? `<div style="color:var(--deep-plum);">${e(x.notes)}</div>` : ""}</div>`).join("");
+        } catch (err) { el.textContent = "Couldn't load requests."; }
+      })();
+
+      // Users
+      await loadBookUserCounts();
+      const ul = document.getElementById("biUsers");
+      if (!ul) return;
+      const list = (adminBookUsers[b.id] || []).slice().sort((x, y) => (adminUserNames[x.uid] || "").localeCompare(adminUserNames[y.uid] || ""));
+      const inLib = list.filter(u => u.inLibrary).length;
+      const chip = (t, on) => on ? `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;background:var(--lavender-mist);color:var(--amethyst);border:1px solid var(--border);">${t}</span>` : "";
+      ul.innerHTML = list.length
+        ? `<div style="margin-bottom:6px;font-weight:700;color:var(--deep-plum);">${inLib} in library · ${list.length} total across all lists</div>` +
+          list.map(u => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);">
+              <span style="color:var(--deep-plum);font-weight:600;">${e(adminUserNames[u.uid] || u.uid)}</span>
+              <span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">${chip("Library", u.inLibrary)}${chip("Read", u.finished || u.onReadList)}${chip("TBR", u.onTBR)}${chip("Wishlist", u.onWishlist)}</span>
+            </div>`).join("")
+        : "No users have this book.";
+      if (showUsers) ul.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    function closeBookInfo() {
+      document.getElementById("bookInfoModal").classList.remove("open");
+      document.body.style.overflow = "";
     }
 
     // ── Book editor ─────────────────────────────────────────────
