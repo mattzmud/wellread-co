@@ -172,6 +172,26 @@
     .confirm-proceed { background: #C0392B; color: #fff; }
     .confirm-safe    { background: var(--amethyst); color: #fff; }
 
+    /* ── Tabs ── */
+    .tabs { display:flex; gap:6px; flex-wrap:wrap; border-bottom:2px solid var(--border); margin-bottom:1.25rem; position:sticky; top:0; background:var(--lavender-mist); z-index:50; padding-top:6px; }
+    .tab-btn { font-family:'Nunito Sans',sans-serif; font-size:14px; font-weight:700; padding:10px 16px; border:none; border-bottom:3px solid transparent; margin-bottom:-2px; background:transparent; color:var(--terracotta); cursor:pointer; border-radius:8px 8px 0 0; }
+    .tab-btn:hover { background:#fff; }
+    .tab-btn.active { color:var(--deep-plum); border-bottom-color:var(--amethyst); background:#fff; }
+    .tab-panel { display:none; }
+    .tab-panel.active { display:block; }
+    .tab-badge { display:inline-block; min-width:18px; padding:1px 6px; border-radius:10px; background:#B3261E; color:#fff; font-size:11px; font-weight:700; text-align:center; margin-left:4px; }
+    .subtabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+    .subtab-btn { font-family:'Nunito Sans',sans-serif; font-size:13px; font-weight:700; padding:7px 14px; border-radius:99px; border:1.5px solid var(--border); background:#fff; color:var(--deep-plum); cursor:pointer; }
+    .subtab-btn.active { background:var(--amethyst); border-color:var(--amethyst); color:#FAF6EE; }
+    #tab-books > .panel-card { display:none; }
+    #tab-books > .panel-card.active { display:block; }
+    .panel-card { background:#fff; border-radius:12px; border:1px solid var(--border); overflow:hidden; }
+    .panel-msg { padding:2rem; text-align:center; color:var(--terracotta); font-size:14px; }
+    .panel-note { font-size:12px; color:#8E849C; margin-bottom:10px; }
+    .toolbar { display:flex; gap:8px; flex-wrap:wrap; padding:1rem; border-bottom:1px solid var(--border); }
+    .toolbar:empty { display:none; }
+    #usersTableWrap, #booksAllPane, #clubsPane, #adminBookTable { overflow-x:auto; }
+    @media (max-width:600px) { .tab-btn { padding:9px 10px; font-size:13px; } }
     @media (max-width: 600px) {
       .modal-stats     { grid-template-columns: repeat(2,1fr); }
       .modal-info-grid { grid-template-columns: 1fr; }
@@ -187,50 +207,43 @@
       <p class="page-subtitle">WellRead Co. platform management</p>
     </div>
 
-    <!-- Stats -->
-    <div class="stats-row">
-      <div class="stat-card" onclick="showView('users')" style="cursor:pointer;" title="View all users">
-        <span class="stat-num" id="statUsers">—</span>
-        <span class="stat-label">Total Users</span>
-      </div>
-      <div class="stat-card" onclick="showView('books')" style="cursor:pointer;" title="View book database">
-        <span class="stat-num" id="statBooks">—</span>
-        <span class="stat-label">Books in Database</span>
-      </div>
-      <div class="stat-card" onclick="showView('clubs')" style="cursor:pointer;" title="View book clubs">
-        <span class="stat-num" id="statClubs">—</span>
-        <span class="stat-label">Book Clubs</span>
-      </div>
-      <div class="stat-card">
-        <span class="stat-num" id="statActive">—</span>
-        <span class="stat-label">Active Accounts</span>
-      </div>
-    </div>
+    <nav class="tabs" id="adminTabs" role="tablist">
+      <button class="tab-btn" data-tab="users"  onclick="switchTab('users')">👤 Users</button>
+      <button class="tab-btn" data-tab="books"  onclick="switchTab('books')">📚 Book Database <span id="tabBadgeBooks" class="tab-badge" style="display:none;"></span></button>
+      <button class="tab-btn" data-tab="clubs"  onclick="switchTab('clubs')">👥 Book Clubs</button>
+      <button class="tab-btn" data-tab="notifs" onclick="switchTab('notifs')">📢 Notifications</button>
+    </nav>
 
-    <!-- Detail Views (shown when stat card clicked) -->
-    <div id="detailView" style="display:none;margin-bottom:1.75rem;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
-        <h2 id="detailViewTitle" style="font-family:'Playfair Display',serif;font-size:20px;color:var(--deep-plum);"></h2>
-        <button onclick="hideDetailView()" style="font-family:'Nunito Sans',sans-serif;font-size:13px;font-weight:600;padding:7px 14px;border-radius:7px;border:1px solid var(--border);background:#fff;color:var(--terracotta);cursor:pointer;">✕ Close</button>
+    <!-- Users -->
+    <section class="tab-panel" id="tab-users">
+      <div class="panel-card">
+        <div id="usersToolbar" class="toolbar"></div>
+        <div id="usersTableWrap"><p class="panel-msg">Loading users…</p></div>
       </div>
-      <div id="detailViewContent" style="background:#fff;border-radius:12px;border:1px solid var(--border);overflow:hidden;"></div>
-    </div>
+    </section>
 
-    <!-- Book Data Edit Requests -->
-    <div class="notif-card" id="reqQueueCard" style="margin-bottom:1.75rem;">
-      <h2 class="card-title">📝 Book Data Edit Requests <span id="reqQueueBadge" class="be-badge" style="display:none;background:#FBE9E7;color:#B3261E;border-color:#E8B4AE;margin-left:6px;"></span></h2>
-      <div id="reqQueueList" style="font-size:13px;color:var(--terracotta);">Loading…</div>
-    </div>
-
-    <!-- Books Missing Data -->
-    <div class="notif-card" id="missingCard" style="margin-bottom:1.75rem;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-        <h2 class="card-title" style="margin:0;">🧩 Books Missing Data</h2>
-        <button class="be-sm" id="missingToggle" onclick="toggleMissing()">Open</button>
+    <!-- Book Database -->
+    <section class="tab-panel" id="tab-books">
+      <div class="subtabs">
+        <button class="subtab-btn" data-sub="all"      onclick="switchBookSub('all')">All Books</button>
+        <button class="subtab-btn" data-sub="missing"  onclick="switchBookSub('missing')">🧩 Missing Data</button>
+        <button class="subtab-btn" data-sub="requests" onclick="switchBookSub('requests')">📝 Edit Requests <span id="subBadgeReq" class="tab-badge" style="display:none;"></span></button>
       </div>
-      <div id="missingBody" style="display:none;margin-top:12px;"></div>
-    </div>
+      <div class="panel-card" id="sub-all"><div id="booksAllPane"><p class="panel-msg">Loading books…</p></div></div>
+      <div class="panel-card" id="sub-missing" style="padding:14px;"><div id="missingBody"><p class="panel-msg">Loading books…</p></div></div>
+      <div class="panel-card" id="sub-requests" style="padding:14px;">
+        <div class="panel-note">Each book with open update requests from readers appears here. Open one to compare, accept, edit or reject.</div>
+        <div id="reqQueueList" style="font-size:13px;color:var(--terracotta);">Loading…</div>
+      </div>
+    </section>
 
+    <!-- Book Clubs -->
+    <section class="tab-panel" id="tab-clubs">
+      <div class="panel-card"><div id="clubsPane"><p class="panel-msg">Loading clubs…</p></div></div>
+    </section>
+
+    <!-- Notifications -->
+    <section class="tab-panel" id="tab-notifs">
     <!-- Notification Deployment -->
     <div class="notif-card">
       <h2 class="card-title">📢 Send App Notification</h2>
@@ -287,6 +300,9 @@
         </div>
       </div>
     </div>
+
+
+    </section>
 
   </div>
 
@@ -409,8 +425,8 @@
         setTimeout(() => { location.href = "index.html"; }, 1000);
         return;
       }
-      await Promise.all([loadStats(), loadUsers(), loadNotifLedger(), loadRequestQueue()]);
-      try { initQuill(); } catch(e) { console.error("Quill init error:", e); }
+      loadRequestQueue();                       // just for the badge; cheap query
+      switchTab(location.hash.replace("#", "") || "users");
 
       // Belt-and-suspenders: attach confirm button listener directly
       // in case inline onclick can't reach proceedConfirm
@@ -425,31 +441,14 @@
       }
     });
 
-    // ── Stats ─────────────────────────────────────────────────
-    async function loadStats() {
-      const db = WR.getDb();
-      try {
-        const [users, books, clubs] = await Promise.all([
-          db.collection("users").get(),
-          db.collection("books").get(),
-          db.collection("clubs").get()
-        ]);
-        const active = users.docs.filter(d => !d.data().suspended).length;
-        document.getElementById("statUsers").textContent  = users.size;
-        document.getElementById("statBooks").textContent  = books.size;
-        document.getElementById("statClubs").textContent  = clubs.size;
-        document.getElementById("statActive").textContent = active;
-      } catch (e) { console.error("Stats error:", e); }
-    }
-
     // ── Users ─────────────────────────────────────────────────
     async function loadUsers() {
       try {
-        const snap = await WR.getDb().collection("users").orderBy("joinedAt", "desc").limit(200).get();
+        const snap = await WR.getDb().collection("users").orderBy("joinedAt", "desc").limit(1000).get();
         allUsers     = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
         displayUsers = [...allUsers];
         // Only render table if the element exists (it's inside the detail view)
-        if (document.getElementById("usersTableWrap")) renderUsersTable();
+        renderUsersTable();
       } catch (e) {
         console.error("Load users error:", e);
       }
@@ -543,6 +542,8 @@
     function renderUsersTable() {
       const wrap = document.getElementById("usersTableWrap");
       if (wrap) wrap.innerHTML = renderUsersTableHTML();
+      const c = document.getElementById("userCount");
+      if (c) c.textContent = `${displayUsers.length} of ${allUsers.length} users`;
     }
 
     // ── User Detail Modal ─────────────────────────────────────
@@ -717,7 +718,6 @@
             displayUsers = displayUsers.filter(u => u.uid !== uid);
             renderUsersTable();
             closeUserModal();
-            document.getElementById("statUsers").textContent = allUsers.length;
             WR.showToast("Account marked for deletion.");
           } catch (e) { WR.showToast("Error deleting account.", "error"); }
         }
@@ -735,43 +735,63 @@
     const ADMIN_UID   = "lxXxOVUQ8IVzBop4n1eqDHal6Gy2";
     const ADMIN_EMAIL = "matt.zmud@gmail.com";
 
-    // ── Stat Card Detail Views ────────────────────────────────
-    function showView(type) {
-      const view    = document.getElementById("detailView");
-      const title   = document.getElementById("detailViewTitle");
-      const content = document.getElementById("detailViewContent");
-      view.style.display = "block";
-      view.scrollIntoView({ behavior: "smooth", block: "start" });
-
-      if (type === "users") {
-        title.textContent = "👤 All Users";
-        content.innerHTML = `
-          <div style="display:flex;gap:8px;flex-wrap:wrap;padding:1rem;border-bottom:1px solid var(--border);">
-            <input type="text" class="search-input" id="userSearch" placeholder="Search by name or email..."
-              oninput="filterUsers(this.value)"
-              style="flex:1;min-width:200px;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:'Nunito Sans',sans-serif;font-size:13px;color:var(--deep-plum);outline:none;">
-            <select id="userSort" onchange="applySort()"
-              style="padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:'Nunito Sans',sans-serif;font-size:13px;color:var(--deep-plum);background:#fff;cursor:pointer;outline:none;">
-              <option value="joinedAt-desc">Newest First</option>
-              <option value="joinedAt-asc">Oldest First</option>
-              <option value="displayName-asc">Name A–Z</option>
-              <option value="suspended">Suspended</option>
-            </select>
-          </div>
-          <div id="usersTableWrap">${renderUsersTableHTML()}</div>`;
-      } else if (type === "books") {
-        title.textContent = "📚 Books in Database";
-        content.innerHTML = `<p style="padding:2rem;text-align:center;color:var(--terracotta);font-size:14px;">Loading books...</p>`;
-        loadBooksView(content);
-      } else if (type === "clubs") {
-        title.textContent = "👥 Book Clubs";
-        content.innerHTML = `<p style="padding:2rem;text-align:center;color:var(--terracotta);font-size:14px;">Loading clubs...</p>`;
-        loadClubsView(content);
-      }
+    // ── Tabs ──────────────────────────────────────────────────
+    const tabInit = {};
+    function switchTab(tab) {
+      if (!["users", "books", "clubs", "notifs"].includes(tab)) tab = "users";
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab));
+      if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+      if (!tabInit[tab]) { tabInit[tab] = true; ({ users: initUsersTab, books: initBooksTab, clubs: initClubsTab, notifs: initNotifsTab })[tab](); }
     }
 
-    function hideDetailView() {
-      document.getElementById("detailView").style.display = "none";
+    async function initUsersTab() {
+      document.getElementById("usersToolbar").innerHTML = `
+        <input type="text" class="search-input" id="userSearch" placeholder="Search by name or email..." oninput="filterUsers(this.value)"
+          style="flex:1;min-width:200px;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:'Nunito Sans',sans-serif;font-size:13px;color:var(--deep-plum);outline:none;">
+        <select id="userSort" onchange="applySort()"
+          style="padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:'Nunito Sans',sans-serif;font-size:13px;color:var(--deep-plum);background:#fff;cursor:pointer;outline:none;">
+          <option value="joinedAt-desc">Newest First</option>
+          <option value="joinedAt-asc">Oldest First</option>
+          <option value="displayName-asc">Name A–Z</option>
+          <option value="suspended">Suspended</option>
+        </select>
+        <span id="userCount" style="align-self:center;font-size:12px;color:var(--terracotta);"></span>`;
+      await loadUsers();
+    }
+
+    function initClubsTab() { loadClubsView(document.getElementById("clubsPane")); }
+
+    function initNotifsTab() {
+      try { initQuill(); } catch (e) { console.error("Quill init error:", e); }
+      loadNotifLedger();
+      if (!allUsers.length) loadUsers();     // "Send to all" needs the full user list
+    }
+
+    const bookSubInit = {};
+    function initBooksTab() { switchBookSub(sessionStorage.getItem("adminBookSub") || "all"); }
+    function switchBookSub(sub) {
+      if (!["all", "missing", "requests"].includes(sub)) sub = "all";
+      try { sessionStorage.setItem("adminBookSub", sub); } catch (_) {}
+      document.querySelectorAll(".subtab-btn").forEach(b => b.classList.toggle("active", b.dataset.sub === sub));
+      ["all", "missing", "requests"].forEach(k => document.getElementById("sub-" + k).classList.toggle("active", k === sub));
+      if (sub === "requests") { loadRequestQueue(); return; }
+      if (bookSubInit[sub]) { if (sub === "missing") renderMissing(); return; }
+      bookSubInit[sub] = true;
+      if (sub === "all") loadBooksView(document.getElementById("booksAllPane"));
+      else initMissing();
+    }
+
+    // One shared read of the books collection for both book panes
+    let booksLoading = null;
+    function ensureBooks(force) {
+      if (force) { booksLoading = null; }
+      if (!booksLoading) {
+        booksLoading = WR.getDb().collection("books").orderBy("title").limit(2000).get()
+          .then(snap => { adminBooks = snap.docs.map(d => ({ id: d.id, ...d.data() })); return adminBooks; })
+          .catch(e => { booksLoading = null; throw e; });
+      }
+      return booksLoading;
     }
 
     // ── Books view (search, filter, edit) ──────────────────────
@@ -779,8 +799,7 @@
 
     async function loadBooksView(container) {
       try {
-        const snap = await WR.getDb().collection("books").orderBy("title").limit(2000).get();
-        adminBooks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        await ensureBooks();
         if (!adminBooks.length) {
           container.innerHTML = `<p style="padding:2rem;text-align:center;color:var(--terracotta);font-size:14px;">No books in database yet.</p>`;
           return;
@@ -964,18 +983,10 @@
     };
     function missingOf(b) { return Object.keys(MISSING_FIELDS).filter(k => MISSING_FIELDS[k].test(b)); }
 
-    async function toggleMissing() {
-      const body = document.getElementById("missingBody"), btn = document.getElementById("missingToggle");
-      if (body.style.display !== "none") { body.style.display = "none"; btn.textContent = "Open"; return; }
-      body.style.display = "block"; btn.textContent = "Close";
-      if (body.dataset.ready) { renderMissing(); return; }
-      body.innerHTML = '<p style="font-size:13px;color:var(--terracotta);">Loading books…</p>';
-      try {
-        if (!adminBooks.length) {
-          const snap = await WR.getDb().collection("books").orderBy("title").limit(2000).get();
-          adminBooks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        }
-      } catch (e) { body.innerHTML = '<p style="font-size:13px;color:#B3261E;">Couldn\'t load books: ' + WR.escapeHTML(e.message) + "</p>"; return; }
+    async function initMissing() {
+      const body = document.getElementById("missingBody");
+      try { await ensureBooks(); }
+      catch (e) { body.innerHTML = '<p class="panel-msg" style="color:#B3261E;">Couldn\'t load books: ' + WR.escapeHTML(e.message) + "</p>"; bookSubInit.missing = false; return; }
       const sel = 'padding:8px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;font-family:\'Nunito Sans\',sans-serif;background:#fff;';
       body.innerHTML = `
         <div id="missingSummary" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
@@ -995,7 +1006,6 @@
           <span id="missingCount" style="margin-left:auto;font-size:12px;color:var(--terracotta);"></span>
         </div>
         <div id="missingTable" style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;"></div>`;
-      body.dataset.ready = "1";
       renderMissing();
       loadBookUserCounts().then(() => { if (document.getElementById("missingTable")) renderMissing(); });
     }
@@ -1053,15 +1063,14 @@
     let rvBookId = null, rvBook = null, rvSubs = [];
 
     async function loadRequestQueue() {
-      const el = document.getElementById("reqQueueList"), badge = document.getElementById("reqQueueBadge");
+      const el = document.getElementById("reqQueueList");
       if (!el) return;
       try {
         const snap = await WR.getDb().collection("bookEditRequests").where("status", "==", "pending").get();
         const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => (r.requestCount || 0) > 0)
           .sort((a, b) => (a.updatedAt?.seconds || 0) - (b.updatedAt?.seconds || 0));
         const total = rows.reduce((n, r) => n + (r.requestCount || 0), 0);
-        badge.style.display = rows.length ? "inline-block" : "none";
-        badge.textContent = total + " open";
+        [["tabBadgeBooks"], ["subBadgeReq"]].forEach(([id]) => { const el2 = document.getElementById(id); if (el2) { el2.style.display = total ? "inline-block" : "none"; el2.textContent = total; } });
         if (!rows.length) { el.textContent = "No open requests. 🎉"; return; }
         const e = WR.escapeHTML;
         el.innerHTML = rows.map(r => `
@@ -1705,8 +1714,7 @@
     window.sendAppNotification = sendAppNotification;
     window.sendTestInApp       = sendTestInApp;
     window.sendTestEmail       = sendTestEmail;
-    window.showView            = showView;
-    window.hideDetailView      = hideDetailView;
+    window.switchTab           = switchTab;
     window.closeConfirm        = closeConfirm;
     window.proceedConfirm      = proceedConfirm;
   </script>
