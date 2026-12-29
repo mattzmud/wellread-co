@@ -590,6 +590,7 @@
         </div>
 
         <div class="modal-info-grid">
+          <div class="info-item" style="grid-column:1/-1;"><label>User ID (UID)</label><span style="font-family:monospace;font-size:12px;word-break:break-all;user-select:all;cursor:copy;" title="Tap to copy" onclick="navigator.clipboard&&navigator.clipboard.writeText('${uid}').then(()=>WR.showToast('UID copied.','success'))">${WR.escapeHTML(uid)}</span></div>
           <div class="info-item"><label>Full Name</label><span>${WR.escapeHTML((u.firstName||"")+" "+(u.lastName||""))}</span></div>
           <div class="info-item"><label>Display Name</label><span>${WR.escapeHTML(u.displayName||"—")}</span></div>
           <div class="info-item"><label>Auth Provider</label><span>${u.authProvider === "google" ? "Google" : "Email/Password"}</span></div>
@@ -656,7 +657,7 @@
             renderUsersTable();
             closeUserModal();
             WR.showToast("Account suspended.");
-          } catch (e) { WR.showToast("Error suspending account.", "error"); }
+          } catch (e) { console.error(e); WR.showToast("Error suspending account.", "error"); }
         }
       );
     }
@@ -697,7 +698,7 @@
             await batch.commit();
             WR.showToast("Account data reset.", "success");
             closeUserModal();
-          } catch (e) { WR.showToast("Error resetting account.", "error"); }
+          } catch (e) { console.error(e); WR.showToast("Error resetting account.", "error"); }
         }
       );
     }
@@ -705,21 +706,24 @@
     async function adminDelete(uid) {
       showConfirm(
         "Permanently Delete Account",
-        "This will permanently mark the account for deletion and suspend access. Full data cleanup requires the Cloudflare Worker. THIS CANNOT BE UNDONE.",
+        "This permanently deletes the account: their login, library, notifications and club memberships. THIS CANNOT BE UNDONE.",
         "Delete Account",
         "danger",
         async () => {
           try {
-            await WR.getDb().collection("users").doc(uid).set(
-              { suspended: true, deletedAt: firebase.firestore.FieldValue.serverTimestamp() },
-              { merge: true }
-            );
+            const idToken = await WR.getCurrentUser().getIdToken();
+            const res = await fetch(WORKER_URL, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "delete_user_data", uid, idToken })
+            });
+            const out = await res.json().catch(() => ({}));
+            if (!res.ok || !out.success) throw new Error(out.error || ("Worker returned " + res.status));
             allUsers     = allUsers.filter(u => u.uid !== uid);
             displayUsers = displayUsers.filter(u => u.uid !== uid);
             renderUsersTable();
             closeUserModal();
-            WR.showToast("Account marked for deletion.");
-          } catch (e) { WR.showToast("Error deleting account.", "error"); }
+            WR.showToast(out.authDeleted ? "Account deleted." : "Account data deleted." + (out.authNote ? " (" + out.authNote + ")" : ""), "success");
+          } catch (e) { console.error("Delete account error:", e); WR.showToast("Error deleting account: " + e.message, "error"); }
         }
       );
     }
