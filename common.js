@@ -177,6 +177,8 @@ function renderNav() {
     { icon: "✉️",  label: "Messages", href: "messages.html" },
     { icon: "👤", label: "Profile",  href: `profile.html?uid=${_currentUser.uid}` }
   ];
+  // Admins get a shortcut to the admin panel (the page itself still enforces access)
+  if (ADMIN_UIDS.includes(_currentUser.uid)) navItems.push({ icon: "⚙️", label: "Admin", href: "admin.html" });
 
   const navHTML = `
     <nav class="wr-nav" id="wrNav">
