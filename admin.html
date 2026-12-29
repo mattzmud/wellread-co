@@ -222,6 +222,15 @@
       <div id="reqQueueList" style="font-size:13px;color:var(--terracotta);">Loading…</div>
     </div>
 
+    <!-- Books Missing Data -->
+    <div class="notif-card" id="missingCard" style="margin-bottom:1.75rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <h2 class="card-title" style="margin:0;">🧩 Books Missing Data</h2>
+        <button class="be-sm" id="missingToggle" onclick="toggleMissing()">Open</button>
+      </div>
+      <div id="missingBody" style="display:none;margin-top:12px;"></div>
+    </div>
+
     <!-- Notification Deployment -->
     <div class="notif-card">
       <h2 class="card-title">📢 Send App Notification</h2>
@@ -942,6 +951,103 @@
       document.body.style.overflow = "";
     }
 
+    // ── Books missing data ────────────────────────────────────
+    const MISSING_FIELDS = {
+      cover:     { label: "Cover",      test: b => !b.coverURL },
+      pages:     { label: "Page count", test: b => !(parseFloat(b.pageCount) > 0) },
+      publisher: { label: "Publisher",  test: b => !b.publisher },
+      published: { label: "Published",  test: b => !b.publishedDate },
+      synopsis:  { label: "Synopsis",   test: b => !b.description },
+      genres:    { label: "Genres",     test: b => !(b.genres || []).filter(g => g && g !== "General").length },
+      isbn:      { label: "ISBN",       test: b => !b.isbn13 && !b.isbn10 },
+      author:    { label: "Author",     test: b => !adminBookAuthor(b) }
+    };
+    function missingOf(b) { return Object.keys(MISSING_FIELDS).filter(k => MISSING_FIELDS[k].test(b)); }
+
+    async function toggleMissing() {
+      const body = document.getElementById("missingBody"), btn = document.getElementById("missingToggle");
+      if (body.style.display !== "none") { body.style.display = "none"; btn.textContent = "Open"; return; }
+      body.style.display = "block"; btn.textContent = "Close";
+      if (body.dataset.ready) { renderMissing(); return; }
+      body.innerHTML = '<p style="font-size:13px;color:var(--terracotta);">Loading books…</p>';
+      try {
+        if (!adminBooks.length) {
+          const snap = await WR.getDb().collection("books").orderBy("title").limit(2000).get();
+          adminBooks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        }
+      } catch (e) { body.innerHTML = '<p style="font-size:13px;color:#B3261E;">Couldn\'t load books: ' + WR.escapeHTML(e.message) + "</p>"; return; }
+      const sel = 'padding:8px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;font-family:\'Nunito Sans\',sans-serif;background:#fff;';
+      body.innerHTML = `
+        <div id="missingSummary" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+          <input type="text" id="missingSearch" placeholder="Search title, author or ISBN…" oninput="renderMissing()" style="flex:1;min-width:160px;${sel}">
+          <select id="missingField" onchange="renderMissing()" style="${sel}">
+            <option value="any">Missing: anything</option>
+            ${Object.entries(MISSING_FIELDS).map(([k, v]) => `<option value="${k}">Missing: ${v.label}</option>`).join("")}
+          </select>
+          <select id="missingSort" onchange="renderMissing()" style="${sel}">
+            <option value="most">Sort: Most fields missing</option><option value="users">Sort: Most in libraries</option><option value="title">Sort: Title</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--deep-plum);margin-bottom:8px;">
+          <label style="cursor:pointer;"><input type="checkbox" id="missingLib" onchange="renderMissing()"> Only books in someone's library</label>
+          <label style="cursor:pointer;"><input type="checkbox" id="missingHideVer" onchange="renderMissing()"> Hide verified books</label>
+          <span id="missingCount" style="margin-left:auto;font-size:12px;color:var(--terracotta);"></span>
+        </div>
+        <div id="missingTable" style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;"></div>`;
+      body.dataset.ready = "1";
+      renderMissing();
+      loadBookUserCounts().then(() => { if (document.getElementById("missingTable")) renderMissing(); });
+    }
+
+    function setMissingField(k) { document.getElementById("missingField").value = k; renderMissing(); }
+
+    function renderMissing() {
+      const tbl = document.getElementById("missingTable"); if (!tbl) return;
+      const e = WR.escapeHTML;
+      const field = document.getElementById("missingField").value;
+      const sort = document.getElementById("missingSort").value;
+      const onlyLib = document.getElementById("missingLib").checked;
+      const hideVer = document.getElementById("missingHideVer").checked;
+      const q = document.getElementById("missingSearch").value.toLowerCase().replace(/[-\s]/g, " ").trim();
+      const countsReady = !!adminBookUsers;
+
+      // Pool respecting the library / verified / search filters (summary chips count within it)
+      const pool = adminBooks.filter(b => {
+        if (hideVer && b.adminVerified) return false;
+        if (onlyLib && countsReady && !(libCount(b.id) > 0)) return false;
+        if (q) {
+          const hay = `${b.title || ""} ${adminBookAuthor(b)} ${b.isbn13 || ""} ${b.isbn10 || ""} ${b.id}`.toLowerCase();
+          if (!q.split(/\s+/).every(t => hay.includes(t.replace(/-/g, "")))) return false;
+        }
+        return true;
+      }).map(b => ({ b, miss: missingOf(b) }));
+
+      const tally = {}; pool.forEach(x => x.miss.forEach(k => tally[k] = (tally[k] || 0) + 1));
+      document.getElementById("missingSummary").innerHTML = Object.entries(MISSING_FIELDS).map(([k, v]) =>
+        `<button class="be-sm" style="${field === k ? "background:var(--amethyst);color:#FAF6EE;" : ""}" onclick="setMissingField('${field === k ? "any" : k}')">${v.label}: ${tally[k] || 0}</button>`).join("");
+
+      let list = pool.filter(x => field === "any" ? x.miss.length : x.miss.includes(field));
+      if (sort === "users" && countsReady) list.sort((a, c) => libCount(c.b.id) - libCount(a.b.id) || c.miss.length - a.miss.length);
+      else if (sort === "title") list.sort((a, c) => (a.b.title || "").localeCompare(c.b.title || ""));
+      else list.sort((a, c) => c.miss.length - a.miss.length || (countsReady ? libCount(c.b.id) - libCount(a.b.id) : 0) || (a.b.title || "").localeCompare(c.b.title || ""));
+
+      document.getElementById("missingCount").textContent = `${list.length} book${list.length === 1 ? "" : "s"}` + (onlyLib && !countsReady ? " · loading library counts…" : "");
+      if (!list.length) { tbl.innerHTML = '<p style="padding:1.5rem;text-align:center;color:var(--terracotta);font-size:14px;">Nothing missing here. 🎉</p>'; return; }
+      tbl.innerHTML = list.slice(0, 200).map(({ b, miss }) => {
+        const id = e(b.id).replace(/'/g, "");
+        const n = libCount(b.id);
+        return `<div style="display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--border);">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:700;color:var(--deep-plum);font-size:14px;cursor:pointer;" onclick="openBookInfo('${id}')">${e(b.title || "—")} ${b.adminVerified ? '<span class="be-badge">✓ Verified</span>' : ""}</div>
+            <div style="font-size:12px;color:var(--terracotta);">${e(adminBookAuthor(b) || "Unknown author")} · ${n === null ? "…" : n} in librar${n === 1 ? "y" : "ies"}</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${miss.map(k => `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;background:#FBE9E7;color:#B3261E;border:1px solid #E8B4AE;">${MISSING_FIELDS[k].label}</span>`).join("")}</div>
+          </div>
+          <button class="be-sm" onclick="openBookEditor('${id}')">Edit</button>
+        </div>`;
+      }).join("") + (list.length > 200 ? `<p style="padding:10px;font-size:12px;color:var(--terracotta);">Showing the first 200. Filter to narrow down.</p>` : "");
+    }
+
     // ── Book Data Edit Requests (queue + review) ──────────────
     const RV_LABELS = { title:"Title", authors:"Author(s)", isbn13:"ISBN-13", isbn10:"ISBN-10", pageCount:"Pages", publishedDate:"Published", publisher:"Publisher", seriesInfo:"Series", description:"Synopsis", genres:"Genres", coverURL:"Cover" };
     let rvBookId = null, rvBook = null, rvSubs = [];
@@ -1287,6 +1393,7 @@
 
         closeBookEditor();
         try { renderAdminBooks(); } catch (_) {}
+        try { renderMissing(); } catch (_) {}
         if (ctx) { // stay on the request: mark it edited and re-render it against the saved book
           ctx.sub._edited = true;
           rvBookId = beBook.id; rvBook = { ...beBook, id: beBook.id };
