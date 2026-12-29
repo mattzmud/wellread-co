@@ -815,8 +815,9 @@
               <option value="all">All books</option><option value="verified">Verified</option><option value="unverified">Not verified</option>
             </select>
             <select id="adminBookSort" onchange="renderAdminBooks()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;font-family:'Nunito Sans',sans-serif;background:#fff;">
-              <option value="title">Sort: Title</option><option value="users">Sort: Most in libraries</option>
+              <option value="title">Sort: Title</option><option value="users">Sort: Most in libraries</option><option value="rating">Sort: Highest rated</option><option value="rating-low">Sort: Lowest rated</option>
             </select>
+            <label style="align-self:center;font-size:13px;color:var(--deep-plum);cursor:pointer;white-space:nowrap;"><input type="checkbox" id="adminBookLib" onchange="renderAdminBooks()"> Only books in someone's library</label>
             <span id="adminBookCount" style="align-self:center;font-size:12px;color:var(--terracotta);"></span>
           </div>
           <div id="adminBookTable"></div>`;
@@ -847,7 +848,8 @@
           const x = d.data();
           (map[d.id] = map[d.id] || []).push({
             uid: parent.id, inLibrary: !!x.inLibrary, onReadList: !!x.onReadList, onTBR: !!x.onTBR, onWishlist: !!x.onWishlist,
-            finished: (x.readingSessions || []).some(r => r.completed)
+            finished: (x.readingSessions || []).some(r => r.completed),
+            rating: (() => { for (const r of (x.readingSessions || [])) { const v = parseFloat(r.rating); if (v > 0) return v; } return null; })()
           });
         });
         adminBookUsers = map;
@@ -862,13 +864,21 @@
     }
 
     function libCount(id) { return adminBookUsers ? (adminBookUsers[id] || []).filter(u => u.inLibrary).length : null; }
+    // Average of readers' own star ratings (their most recent rated session), plus how many rated it
+    function ratingInfo(id) {
+      if (!adminBookUsers) return null;
+      const rs = (adminBookUsers[id] || []).map(u => u.rating).filter(r => r > 0);
+      return { n: rs.length, avg: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null };
+    }
     function anyCount(id) { return adminBookUsers ? (adminBookUsers[id] || []).length : null; }
 
     function renderAdminBooks() {
       const q = (document.getElementById("adminBookSearch")?.value || "").toLowerCase().replace(/[-\s]/g, " ").trim();
       const f = document.getElementById("adminBookFilter")?.value || "all";
       const sort = document.getElementById("adminBookSort")?.value || "title";
+      const onlyLib = !!document.getElementById("adminBookLib")?.checked;
       let list = adminBooks.filter(b => {
+        if (onlyLib && adminBookUsers && !(libCount(b.id) > 0)) return false;
         if (f === "verified" && !b.adminVerified) return false;
         if (f === "unverified" && b.adminVerified) return false;
         if (!q) return true;
@@ -876,10 +886,21 @@
         return q.split(/\s+/).every(t => hay.includes(t.replace(/-/g, "")));
       });
       if (sort === "users" && adminBookUsers) list = [...list].sort((a, b) => libCount(b.id) - libCount(a.id) || (a.title || "").localeCompare(b.title || ""));
-      document.getElementById("adminBookCount").textContent = `${list.length} of ${adminBooks.length}`;
+      if ((sort === "rating" || sort === "rating-low") && adminBookUsers) {
+        const dir = sort === "rating" ? -1 : 1;
+        list = [...list].sort((a, b) => {
+          const ra = ratingInfo(a.id), rb = ratingInfo(b.id);
+          const va = ra && ra.avg !== null ? ra.avg : null, vb = rb && rb.avg !== null ? rb.avg : null;
+          if (va === null && vb === null) return (a.title || "").localeCompare(b.title || "");
+          if (va === null) return 1;               // unrated always last
+          if (vb === null) return -1;
+          return (va - vb) * dir || rb.n - ra.n || (a.title || "").localeCompare(b.title || "");
+        });
+      }
+      document.getElementById("adminBookCount").textContent = `${list.length} of ${adminBooks.length}` + (onlyLib && !adminBookUsers ? " · loading library counts…" : "");
       document.getElementById("adminBookTable").innerHTML = list.length ? `
         <table class="users-table">
-          <thead><tr><th>Title</th><th>Author</th><th>ISBN</th><th title="Users who have it in their library">In libraries</th><th></th></tr></thead>
+          <thead><tr><th>Title</th><th>Author</th><th>ISBN</th><th title="Users who have it in their library">In libraries</th><th title="Average of readers' own star ratings (number of ratings in brackets)">Avg rating</th><th></th></tr></thead>
           <tbody>
             ${list.slice(0, 300).map(b => {
               const idEsc = WR.escapeHTML(b.id).replace(/'/g, "");
@@ -891,6 +912,7 @@
                 <td style="font-size:11px;color:#BDB5CC;font-family:monospace;">${WR.escapeHTML(b.isbn13 || b.isbn10 || b.id.slice(0, 12))}</td>
                 <td style="text-align:center;">${n === null ? '<span style="color:#BDB5CC;">…</span>'
                   : `<a href="#" onclick="openBookInfo('${idEsc}', true);return false;" style="font-weight:700;color:var(--amethyst);text-decoration:none;" title="${any} user${any === 1 ? "" : "s"} have this book in any list">${n}</a>`}</td>
+                <td style="text-align:center;white-space:nowrap;">${(() => { const ri = ratingInfo(b.id); if (!ri) return '<span style="color:#BDB5CC;">…</span>'; if (ri.avg === null) return '<span style="color:#BDB5CC;">—</span>'; return `<span style="font-weight:700;color:var(--deep-plum);">${WR.starsInline(ri.avg)} ${Math.round(ri.avg * 10) / 10}</span> <span style="font-size:11px;color:#8E849C;">(${ri.n})</span>`; })()}</td>
                 <td style="white-space:nowrap;"><button style="padding:5px 12px;border-radius:8px;border:1.5px solid var(--border);background:#fff;color:var(--deep-plum);font-size:12px;font-weight:700;cursor:pointer;" onclick="openBookInfo('${idEsc}')">Details</button>
                   <button style="padding:5px 12px;border-radius:8px;border:1.5px solid var(--amethyst);background:transparent;color:var(--amethyst);font-size:12px;font-weight:700;cursor:pointer;margin-left:4px;" onclick="openBookEditor('${idEsc}')">Edit</button></td>
               </tr>`; }).join("")}
