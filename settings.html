@@ -615,6 +615,33 @@
       </div>
     </div>
 
+    <!-- ── Export to Goodreads ── -->
+    <div class="settings-card" id="exportCard">
+      <div class="card-header">
+        <h2 class="card-title">Export Your Library</h2>
+      </div>
+      <div class="card-body">
+        <p style="font-size:13px;color:var(--terracotta);line-height:1.6;margin-bottom:12px;">
+          Download your books as a CSV file in Goodreads' import format: shelves, star ratings, read dates and reviews.
+          Then upload it at <a href="https://www.goodreads.com/review/import" target="_blank" rel="noopener" style="color:var(--amethyst);font-weight:700;">goodreads.com/review/import</a>.
+        </p>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:13px;color:var(--deep-plum);">
+          <span style="font-weight:700;">Half-star ratings:</span>
+          <span id="roundToggle" style="display:inline-flex;border:1.5px solid var(--border);border-radius:99px;overflow:hidden;">
+            <button type="button" id="roundUp" onclick="setRoundMode('up')" style="padding:6px 14px;border:none;font-size:13px;font-weight:700;cursor:pointer;font-family:'Nunito Sans',sans-serif;">Round up</button>
+            <button type="button" id="roundDown" onclick="setRoundMode('down')" style="padding:6px 14px;border:none;font-size:13px;font-weight:700;cursor:pointer;font-family:'Nunito Sans',sans-serif;">Round down</button>
+          </span>
+          <span id="roundHint" style="font-size:12px;color:#8E849C;"></span>
+        </div>
+        <button class="save-btn" id="exportBtn" onclick="exportGoodreadsCSV()" style="max-width:280px;"><span class="btn-text">⬇️ Export for Goodreads (CSV)</span></button>
+        <p id="exportMsg" style="font-size:12px;color:#8E849C;margin-top:10px;line-height:1.6;"></p>
+        <p style="font-size:11px;color:#BDB5CC;margin-top:6px;line-height:1.5;">
+          Goodreads only takes whole-star ratings, so half stars are rounded the way you choose above. Books you didn't finish go on a "did-not-finish" shelf and show as to-read.
+          Books without an ISBN (like manual entries) are matched by title and author.
+        </p>
+      </div>
+    </div>
+
     <!-- ── Danger Zone ── -->
     <div class="danger-zone">
       <h3 class="danger-title">⚠️ Danger Zone</h3>
@@ -932,6 +959,92 @@
         btn.disabled = false;
       }
     }
+
+    // ── Export to Goodreads CSV ───────────────────────────────
+    let roundMode = "up";
+    try { roundMode = localStorage.getItem("wrExportRound") === "down" ? "down" : "up"; } catch (_) {}
+    function setRoundMode(m) {
+      roundMode = m === "down" ? "down" : "up";
+      try { localStorage.setItem("wrExportRound", roundMode); } catch (_) {}
+      const on = "background:var(--amethyst);color:#FAF6EE;", off = "background:#fff;color:var(--deep-plum);";
+      document.getElementById("roundUp").style.cssText += ";" + (roundMode === "up" ? on : off);
+      document.getElementById("roundDown").style.cssText += ";" + (roundMode === "down" ? on : off);
+      document.getElementById("roundHint").textContent = roundMode === "up" ? "4.5 → 5 stars" : "4.5 → 4 stars";
+    }
+    window.setRoundMode = setRoundMode;
+    document.addEventListener("DOMContentLoaded", () => setRoundMode(roundMode));
+    async function exportGoodreadsCSV() {
+      const btn = document.getElementById("exportBtn"), msg = document.getElementById("exportMsg");
+      const user = WR.getCurrentUser();
+      if (!user) return;
+      btn.disabled = true; msg.textContent = "Collecting your books…";
+      try {
+        const snap = await WR.getDb().collection("users").doc(user.uid).collection("books").get();
+        const ymd = v => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[1]}/${m[2]}/${m[3]}` : ""; };
+        const csvCell = v => '"' + String(v === null || v === undefined ? "" : v).replace(/"/g, '""') + '"';
+        const header = ["Title", "Author", "ISBN", "ISBN13", "My Rating", "Date Read", "Date Added", "Bookshelves", "Exclusive Shelf", "My Review", "Read Count", "Owned Copies"];
+        const rows = [header];
+        const tally = { read: 0, reading: 0, toread: 0, skipped: 0 };
+
+        snap.docs.forEach(d => {
+          const b = d.data();
+          const sessions = b.readingSessions || [];
+          const done = sessions.filter(x => x.completed);
+          const reading = sessions.find(x => x.startDate && !x.completed && !x.dnf && !x.completedWithoutDate);
+          const dnf = sessions.some(x => x.dnf);
+          const shelves = [];
+          let exclusive;
+          if (done.length || sessions.some(x => x.completedWithoutDate)) { exclusive = "read"; tally.read++; }
+          else if (reading) { exclusive = "currently-reading"; tally.reading++; }
+          else if (dnf || b.onTBR || b.onWishlist || b.inLibrary || b.onReadList) { exclusive = "to-read"; tally.toread++; }
+          else { tally.skipped++; return; }
+          if (dnf) shelves.push("did-not-finish");
+          if (b.inLibrary) shelves.push("owned");
+          if (b.onWishlist) shelves.push("wishlist");
+
+          // Most recent finished session carries the rating, date and review
+          const byEnd = [...done].sort((x, y) => String(y.endDate || "").localeCompare(String(x.endDate || "")));
+          const latest = byEnd[0] || null;
+          const rated = byEnd.find(x => parseFloat(x.rating) > 0);
+          const reviewed = byEnd.find(x => x.review && String(x.review).trim());
+          const rawRating = rated ? parseFloat(rated.rating) : 0;
+          const rating = roundMode === "down" ? Math.floor(rawRating + 0.0001) : Math.ceil(rawRating - 0.0001);   // 0.5 → 0 (unrated) when rounding down
+          const isbn = String(b.isbn || "").replace(/[^0-9Xx]/g, "");
+          const isbn13 = isbn.length === 13 ? isbn : "";
+          const isbn10 = isbn.length === 10 ? isbn : "";
+          const added = b.addedAt && b.addedAt.toDate ? b.addedAt.toDate() : null;
+          const addedStr = added ? `${added.getFullYear()}/${String(added.getMonth() + 1).padStart(2, "0")}/${String(added.getDate()).padStart(2, "0")}` : "";
+          rows.push([
+            b.title || "", b.author || "",
+            isbn10, isbn13,
+            exclusive === "read" ? rating : 0,
+            exclusive === "read" && latest ? ymd(latest.endDate) : "",
+            addedStr,
+            shelves.join(", "), exclusive,
+            exclusive === "read" && reviewed ? reviewed.review : "",
+            exclusive === "read" ? Math.max(1, done.length) : 0,
+            b.inLibrary ? 1 : 0
+          ]);
+        });
+
+        if (rows.length === 1) { msg.textContent = "There are no books to export yet."; btn.disabled = false; return; }
+        const csv = rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = "wellread-goodreads-export.csv";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        msg.textContent = `Exported ${rows.length - 1} books: ${tally.read} read, ${tally.reading} currently reading, ${tally.toread} to-read.` + (tally.skipped ? ` (${tally.skipped} skipped: not on any list.)` : "");
+        WR.showToast("Export ready.", "success");
+      } catch (e) {
+        console.error("Export error:", e);
+        msg.textContent = "Couldn't export: " + e.message;
+        WR.showToast("Export failed.", "error");
+      }
+      btn.disabled = false;
+    }
+    window.exportGoodreadsCSV = exportGoodreadsCSV;
 
     // ── Delete Account ────────────────────────────────────────
     async function confirmDeleteAccount() {
